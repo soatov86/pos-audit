@@ -9,9 +9,11 @@
 
 ## Screenshots
 
-| Login | Dashboard | POS Terminal |
-|-------|-----------|--------------|
-| ![Login](docs/screenshot-login.png) | ![Dashboard](docs/screenshot-dashboard.png) | ![Terminal](docs/screenshot-terminal.png) |
+| | 🇺🇿 Uzbek | 🇬🇧 English | 🇷🇺 Русский |
+|---|---|---|---|
+| **Login** | ![Login UZ](docs/screenshot-login-uz.png) | ![Login EN](docs/screenshot-login-en.png) | ![Login RU](docs/screenshot-login-ru.png) |
+| **Dashboard** | ![Dashboard UZ](docs/screenshot-dashboard-uz.png) | ![Dashboard EN](docs/screenshot-dashboard-en.png) | ![Dashboard RU](docs/screenshot-dashboard-ru.png) |
+| **POS Terminal** | ![Terminal UZ](docs/screenshot-terminal-uz.png) | ![Terminal EN](docs/screenshot-terminal-en.png) | ![Terminal RU](docs/screenshot-terminal-ru.png) |
 
 ---
 
