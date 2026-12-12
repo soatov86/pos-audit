@@ -78,6 +78,10 @@ start.bat           # Launch script
 Requirement: Python 3.10+ (with a virtual environment).
 
 ```bat
+:: Clone the repository:
+git clone https://github.com/soatov86/pos-audit.git
+cd pos-audit
+
 :: One-time setup:
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install flask
@@ -87,6 +91,8 @@ start.bat
 ```
 
 The browser opens automatically at `http://127.0.0.1:8080/terminal`
+
+> ℹ️ **Database**: `data/` is git-ignored — the SQLite database is created locally on first run. If `data/pos.db` does not exist, `start.bat` automatically seeds it with demo data. To rebuild the database from scratch: `start.bat seed`.
 
 **Demo accounts:**
 
@@ -190,6 +196,10 @@ start.bat           # Скрипт запуска
 Требование: Python 3.10+ (с виртуальным окружением).
 
 ```bat
+:: Клонировать репозиторий:
+git clone https://github.com/soatov86/pos-audit.git
+cd pos-audit
+
 :: Однократно:
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install flask
@@ -199,6 +209,8 @@ start.bat
 ```
 
 Браузер откроется автоматически: `http://127.0.0.1:8080/terminal`
+
+> ℹ️ **База данных**: `data/` находится в .gitignore — база SQLite создаётся локально при первом запуске. Если `data/pos.db` не существует, `start.bat` автоматически заполняет её демо-данными. Полностью пересоздать базу: `start.bat seed`.
 
 **Демонстрационные учётные записи:**
 
@@ -302,6 +314,10 @@ start.bat           # Ishga tushirish skripti
 Talab: Python 3.10+ (virtual muhit bilan).
 
 ```bat
+:: Repozitoriyani klonlash:
+git clone https://github.com/soatov86/pos-audit.git
+cd pos-audit
+
 :: Bir marta:
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install flask
@@ -311,6 +327,8 @@ start.bat
 ```
 
 Brauzer avtomatik ochiladi: `http://127.0.0.1:8080/terminal`
+
+> ℹ️ **Ma'lumotlar bazasi**: `data/` .gitignore'da — SQLite bazasi birinchi ishga tushirishda lokal yaratiladi. Agar `data/pos.db` mavjud bo'lmasa, `start.bat` uni avtomatik demo ma'lumotlar bilan to'ldiradi. Bazani butunlay qayta yaratish: `start.bat seed`.
 
 **Demo hisoblar:**
 
