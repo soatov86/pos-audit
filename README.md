@@ -7,6 +7,12 @@
 
 [🇬🇧 English](#english) · [🇷🇺 Русский](#русский) · [🇺🇿 Oʻzbekcha](#oʻzbekcha)
 
+## Screenshots
+
+| Login | Dashboard | POS Terminal |
+|-------|-----------|--------------|
+| ![Login](docs/screenshot-login.png) | ![Dashboard](docs/screenshot-dashboard.png) | ![Terminal](docs/screenshot-terminal.png) |
+
 ---
 
 <a name="english"></a>
