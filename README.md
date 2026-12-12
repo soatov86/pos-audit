@@ -1,5 +1,10 @@
 # POS Audit — Security Audit of a Sales Terminal (POS)
 
+[![Tests](https://github.com/soatov86/pos-audit/actions/workflows/tests.yml/badge.svg)](https://github.com/soatov86/pos-audit/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.1-lightgrey.svg)](https://flask.palletsprojects.com/)
+
 [🇬🇧 English](#english) · [🇷🇺 Русский](#русский) · [🇺🇿 Oʻzbekcha](#oʻzbekcha)
 
 ---
