@@ -1,0 +1,19 @@
+# Barqaror satr yakuni (LF repozitoriada, checkout'da OS standartiga qarab)
+* text=auto
+
+# Matn fayllari aniq LF saqlasin
+*.py text eol=lf
+*.js text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.sql text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.bat text eol=crlf
+
+# Binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.db binary
