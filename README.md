@@ -50,10 +50,11 @@ pos/
   auth.py           # Authentication, roles, permissions
   db.py, schema.sql # SQLite database
   seed.py           # Demo data
-  services/         # Business logic (sales, reports, inventory, pricing)
+  services/         # Business logic (sales, reports, inventory, pricing, shifts)
+  views/            # HTML sahifalar (admin, reports, warehouse)
   static/js/        # app.js, pos.js, panels.js, i18n.js
-  templates/        # 18 HTML pages
-tests/              # 13 test files, 185 tests
+  templates/        # 24 HTML pages (base, login, error, pos, reports, admin, ...)
+tests/              # 12 test files + conftest, 185 tests
 tools/              # Helper scripts (check_integrity, smoke_live, ...)
 config.py           # Configuration
 start.bat           # Launch script
@@ -161,10 +162,11 @@ pos/
   auth.py           # Аутентификация, роли, разрешения
   db.py, schema.sql # База данных SQLite
   seed.py           # Демонстрационные данные
-  services/         # Бизнес-логика (продажи, отчёты, склад, цены)
+  services/         # Бизнес-логика (продажи, отчёты, склад, цены, смены)
+  views/            # HTML-страницы (админ, отчёты, склад)
   static/js/        # app.js, pos.js, panels.js, i18n.js
-  templates/        # 18 HTML-страниц
-tests/              # 13 файлов тестов, 185 тестов
+  templates/        # 24 HTML-страниц (base, login, error, pos, отчёты, админ, ...)
+tests/              # 12 файлов тестов + conftest, 185 тестов
 tools/              # Вспомогательные скрипты (check_integrity, smoke_live, ...)
 config.py           # Конфигурация
 start.bat           # Скрипт запуска
@@ -272,10 +274,11 @@ pos/
   auth.py           # Autentifikatsiya, rollar, ruxsatlar
   db.py, schema.sql # SQLite ma'lumotlar bazasi
   seed.py           # Demo ma'lumotlar
-  services/         # Biznes mantiq (savdo, hisobot, zaxira, narx)
+  services/         # Biznes mantiq (savdo, hisobot, zaxira, narx, smenalar)
+  views/            # HTML sahifalar (admin, hisobotlar, omborxona)
   static/js/        # app.js, pos.js, panels.js, i18n.js
-  templates/        # 18 ta HTML sahifa
-tests/              # 13 ta test fayli, 185 test
+  templates/        # 24 ta HTML sahifa (base, login, error, pos, hisobotlar, admin, ...)
+tests/              # 12 ta test fayli + conftest, 185 test
 tools/              # Yordamchi skriptlar (check_integrity, smoke_live...)
 config.py           # Sozlamalar
 start.bat           # Ishga tushirish skripti
