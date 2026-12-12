@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+<div class="panel mt"><div class="ph">{{ _("Qanday ishlaydi?") }}</div><div class="pb">
+  <ul class="mut">
+    <li><b>{{ _("Foiz") }}</b> {{ _("— tanlangan kategoriya/mahsulot yoki butun savatchaga % chegirma (minimal savat summasi bilan).") }}</li>
+    <li><b>{{ _("Summa") }}</b> {{ _("— shart bajarilganda muayyan summa chegirma.") }}</li>
+    <li><b>{{ _("3+1 (bogo)") }}</b> {{ _("— har") }} <i>N</i> {{ _("dona olganda") }} <i>M</i> {{ _("dona eng arzon mahsulot bepul.") }}</li>
+    <li>{{ _("Ustunlik (priority) kichik bo'lgan aksiya birinchi qo'llanadi. «Ustma-ust» yoqilmasa, faqat bitta aksiya ishlaydi.") }}</li>
+    <li>{{ _("Mijozning doimiy chegirmasi va operatorning qo'ldan chegirmasi aksiyalarga") }} <b>{{ _("qo'shiladi") }}</b>.</li>
+  </ul>
+</div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const cfg = {
+  url: '/api/promotions', mount: 'list', saveUrl: '/api/promotions',
+  colFilters: {
+    name: { value: '', ph: 'Nomi' },
+    kind: { value: '', type: 'select', options: [
+      { value: 'percent', label: 'Foiz' }, { value: 'amount', label: 'Summa' },
+      { value: 'bogo', label: '3+1' }] },
+    value: { value: '', type: 'number', ph: '0' },
+    min_amount: { value: '', type: 'number', ph: '0' },
+    min_qty: { value: '', type: 'number', ph: '0' },
+    cat_name: { value: '', ph: 'Kategoriya' },
+    start_at: { value: '', type: 'date', ph: 'Sana' },
+    priority: { value: '', type: 'number', ph: '0' },
+    active: { value: '', type: 'select', options: [{ value: '1', label: 'Faol' }, { value: '0', label: 'O\'chiq' }] },
+  },
+  createText: `${POS.icon('plus')} Aksiya`, editTitle: 'Aksiyani tahrirlash',
+  create: (row) => [
+    { name: 'name', label: 'Nomi', required: true, full: true, default: row ? row.name : '' },
+    { name: 'kind', label: 'Turi', type: 'select', required: true, options: [
+      { value: 'percent', label: 'Foiz chegirma (%)' }, { value: 'amount', label: 'Summa chegirma (so\'m)' },
+      { value: 'bogo', label: '3+1 (har N dona → M dona bepul)' }], default: row ? row.kind : 'percent' },
+    { name: 'value', label: 'Qiymat (% yoki so\'m)', type: 'money', default: row ? row.value : 10 },
+    { name: 'min_amount', label: 'Minimal savat (so\'m)', type: 'money', default: row ? row.min_amount : 0 },
+    { name: 'min_qty', label: 'Minimal miqdor (dona)', type: 'number', default: row ? row.min_qty : 0 },
+    { name: 'free_qty', label: 'Bepul dona (3+1 uchun)', type: 'number', default: row ? row.free_qty : 1 },
+    { name: 'category_id', label: 'Kategoriya (bo\'sh = barchasi)', type: 'select', api: '/api/categories', default: row ? row.category_id : '' },
+    { name: 'product_id', label: 'Mahsulot (bo\'sh = barchasi)', type: 'select', api: '/api/products?limit=1000', default: row ? row.product_id : '' },
+    { name: 'start_at', label: 'Boshlanish', type: 'datetime', default: row ? (row.start_at || '').replace(' ', 'T') : '' },
+    { name: 'end_at', label: 'Tugash', type: 'datetime', default: row ? (row.end_at || '').replace(' ', 'T') : '' },
+    { name: 'priority', label: 'Ustunlik', type: 'number', default: row ? row.priority : 100 },
+    { name: 'stackable', label: 'Boshqa aksiyalar bilan ustma-ust', type: 'checkbox', default: row ? !!row.stackable : false },
+    { name: 'active', label: 'Faol', type: 'checkbox', default: row ? !!row.active : true },
+    { name: 'note', label: 'Izoh', type: 'textarea', full: true, default: row ? row.note : '' },
+  ],
+  columns: [
+    { key: 'name', label: 'Nomi' },
+    { key: 'kind', label: 'Turi', render: (r) => ({ percent: 'Foiz', amount: 'Summa', bogo: '3+1' }[r.kind] || r.kind) },
+    { key: 'value', label: 'Qiymat', align: 'right', render: (r) => r.kind === 'percent' ? POS.num(r.value) + '%' : POS.money(r.value) },
+    { key: 'min_amount', label: 'Minimal savat', align: 'right', render: (r) => r.min_amount ? POS.money(r.min_amount) : '—' },
+    { key: 'min_qty', label: 'Min. miqdor', align: 'right', render: (r) => r.min_qty ? POS.num(r.min_qty) : '—' },
+    { key: 'cat_name', label: 'Kategoriya', render: (r) => POS.esc(r.cat_name || (r.prod_name ? r.prod_name : 'barchasi')) },
+    { key: 'start_at', label: 'Davr', render: (r) => (r.start_at || '—') + ' … ' + (r.end_at || '—') },
+    { key: 'priority', label: 'Ustunlik', align: 'right' },
+    { key: 'active', label: 'Holat', raw: true, render: (r) => r.active ? '<span class="tag ok">faol</span>' : '<span class="tag off">o\'chiq</span>' },
+    { key: 'act', label: '', raw: true, render: () => `<button class="btn sm" data-e title="Tahrirlash">${POS.icon('pencil')}</button> <button class="btn sm danger" data-d title="O'chirish">${POS.icon('trash')}</button>` },
+  ],
+};
+Panel.crud(cfg).then(() => {
+  document.getElementById('list').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    const row = (cfg._visible || cfg.data || [])[parseInt(tr.dataset.i, 10)]; if (!row) return;
+    if (e.target.closest('[data-e]')) Panel.editForm(cfg, row);
+    if (e.target.closest('[data-d]')) Panel.remove(cfg, row, row.name);
+  });
+});
+</script>
+{% endblock %}

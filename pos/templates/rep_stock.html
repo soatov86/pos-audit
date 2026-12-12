@@ -1,0 +1,66 @@
+{% extends "rep_base.html" %}
+{% block extra %}
+<select id="view" data-x="__view">
+  <option value="stock">{{ _("Qoldiq va qiymat") }}</option>
+  <option value="movements">{{ _("Qoldiq harakatlari") }}</option>
+</select>
+{% endblock %}
+{% block rep %}
+async function load() {
+  const name = document.getElementById('view').value;
+  const from = document.getElementById('from').value, to = document.getElementById('to').value;
+  const loc = document.getElementById('loc');
+  const p = new URLSearchParams({ from, to, limit: 2000 });
+  if (loc && loc.value) p.set('location_id', loc.value);
+  document.getElementById('rep').innerHTML = '<div class="empty">{{ _("Yuklanmoqda…") }}</div>';
+  try {
+    const res = await POS.api(`/api/reports/${name}?` + p);
+    const rows = res.data || [];
+    if (name === 'stock') {
+      const cost = rows.reduce((a, r) => a + r.stock_cost, 0);
+      const sale = rows.reduce((a, r) => a + r.stock_sale, 0);
+      const low = rows.filter((r) => {{ _("r.qty") }} <= r.min_stock).length;
+      document.getElementById('summary').innerHTML = `<div class="cards">
+        <div class="card"><div class="k">{{ _("Pozitsiyalar") }}</div><div class="v">${rows.length}</div></div>
+        <div class="card ok"><div class="k">{{ _("Tannarx bo'yicha") }}</div><div class="v">${POS.money(cost)}</div></div>
+        <div class="card"><div class="k">{{ _("Sotish narxida") }}</div><div class="v">${POS.money(sale)}</div>
+          <div class="s">kutilayotgan foyda ${POS.money(sale - cost)}</div></div>
+        <div class="card ${low ? 'err' : ''}"><div class="k">{{ _("Minimaldan kam") }}</div><div class="v">${low}</div></div></div>`;
+      POS.liveTable(document.getElementById('rep'), [
+        { key: 'sku', label: 'Artikul' }, { key: 'name', label: 'Nomi' },
+        { key: 'qty', label: 'Qoldiq', align: 'right', raw: true, render: (r) => `<span class="${r.qty <= r.min_stock ? 'low' : ''}">${POS.num(r.qty)} ${POS.esc(POS.unit(r.unit))}</span>` },
+        { key: 'min_stock', label: 'Min', align: 'right', render: (r) => POS.num(r.min_stock) },
+        { key: 'cost_price', label: 'Tannarx', align: 'right', render: (r) => POS.money(r.cost_price) },
+        { key: 'price', label: 'Narx', align: 'right', render: (r) => POS.money(r.price) },
+        { key: 'stock_cost', label: 'Qiymat', align: 'right', render: (r) => POS.money(r.stock_cost) },
+      ], rows);
+    } else {
+      document.getElementById('summary').innerHTML = '';
+      POS.liveTable(document.getElementById('rep'), [
+        { key: 'created_at', label: 'Vaqt', type: 'date' }, { key: 'loc', label: 'Obyekt' },
+        { key: 'name', label: 'Mahsulot' },
+        { key: 'qty', label: 'Miqdor', align: 'right', raw: true, render: (r) => `<span class="${r.qty < 0 ? 'low' : ''}">${(r.qty > 0 ? '+' : '') + POS.num(r.qty)} ${POS.esc(POS.unit(r.unit))}</span>` },
+        { key: 'kind', label: 'Turi' }, { key: 'ref', label: 'Asos' }], rows);
+    }
+  } catch (e) { document.getElementById('rep').innerHTML = `<div class="empty">${POS.esc(e.message)}</div>`; }
+}
+document.getElementById('from').value = POS.daysAgo(29);
+document.getElementById('to').value = POS.today();
+['from', 'to', 'loc', 'view'].forEach((id) => { const el = document.getElementById(id); if (el) el.onchange = load; });
+const box = document.getElementById('presets');
+if (box) {
+  box.innerHTML = [['Bugun', 0], ['7 kun', 6], ['30 kun', 29]].map(([l, k]) => `<button class="btn sm" data-p="${k}">${l}</button>`).join('');
+  box.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+    document.getElementById('from').value = POS.daysAgo(Number(b.dataset.p));
+    document.getElementById('to').value = POS.today(); load();
+  });
+}
+document.getElementById('csv').onclick = async () => {
+  const name = document.getElementById('view').value;
+  const from = document.getElementById('from').value, to = document.getElementById('to').value;
+  const res = await fetch(`/api/export/${name}?from=${from}&to=${to}&limit=2000`);
+  if (!res.ok) { POS.toast('Eksportda xato', 'err'); return; }
+  POS.download(`${name}_${from}_${to}.csv`, await res.text());
+};
+load();
+{% endblock %}

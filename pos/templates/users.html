@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+<div class="panel mt"><div class="ph">{{ _("Rollar va standart imkoniyatlar") }}</div><div class="pb" id="rolebox"></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+const IS_ADMIN = {{ 'true' if has_perm(user, '*') else 'false' }};
+const ME = {{ user.id }};
+
+function fields(row) {
+  return [
+    { name: 'name', label: 'F.I.Sh.', required: true, full: true },
+    { name: 'login', label: 'Login / tabel raqami', required: true },
+    { name: 'role', label: 'Rol', type: 'select', required: true,
+      options: [{% for k, v in roles.items() %}{ value: {{ k|tojson }}, label: {{ v|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}] },
+    { name: 'password', label: row && row.id ? 'Yangi parol (bo\'sh = o\'zgartirmaslik)' : 'Parol', type: 'password',
+      required: !(row && row.id) },
+    { name: 'pin', label: 'PIN (terminal uchun)', type: 'pin', ph: '4-6 raqam' },
+    { name: 'commission', label: 'Ulush %', type: 'number', default: 0 },
+    { name: 'active', label: 'Faol (blokmas)', type: 'checkbox', default: true },
+    { name: 'perms', label: 'Qo\'shimcha imkoniyatlar', type: 'multiselect', full: true, options: [
+      { value: 'price.override', label: 'Narxni o\'zgartirish' },
+      { value: 'discount.big', label: '10% dan ortiq chegirma' },
+      { value: 'returns.all', label: 'Har qanday chekni qaytarish' },
+      { value: 'reports', label: 'Hisobotlar' },
+      { value: 'stock.edit', label: 'Qoldiqni tahrirlash' },
+      { value: 'orders.edit', label: 'Xarid buyurtmalari' },
+      { value: 'promotions', label: 'Aksiyalar' },
+      { value: 'customers', label: 'Mijozlar' },
+      { value: 'settings', label: 'Sozlamalar' },
+    ] },
+  ];
+}
+
+const cfg = {
+  url: '/api/users', mount: 'list', saveUrl: '/api/users',
+  colFilters: {
+    name: { value: '', ph: 'F.I.Sh.' },
+    login: { value: '', ph: 'Login' },
+    role: { value: '', type: 'select', options: [
+      { value: 'admin', label: 'Administrator' }, { value: 'manager', label: 'Menejer' },
+      { value: 'seller', label: 'Sotuvchi' }, { value: 'cashier', label: 'Kassir' },
+      { value: 'warehouse', label: 'Omborchi' }] },
+    pin: { value: '', ph: 'PIN' },
+    commission: { value: '', type: 'number', ph: '%' },
+    last_login: { value: '', type: 'date', ph: 'Oxirgi kirish' },
+    active: { value: '', type: 'select', options: [{ value: '1', label: 'Faol' }, { value: '0', label: 'Bloklangan' }] },
+  },
+  createText: `${POS.icon('plus')} Xodim`, editTitle: 'Xodimni tahrirlash',
+  create: fields,
+  columns: [
+    { key: 'name', label: 'F.I.Sh.' },
+    { key: 'login', label: 'Login' },
+    { key: 'role', label: 'Rol', raw: true, render: (r) => `<span class="tag info">${POS.esc(({{ roles|tojson }})[r.role] || r.role)}</span>` },
+    { key: 'pin', label: 'PIN', raw: true, render: (r) => r.pin ? '<span class="tag ok">bor</span>' : '<span class="tag off">yo\'q</span>' },
+    { key: 'commission', label: 'Ulush %', align: 'right', render: (r) => POS.num(r.commission) },
+    { key: 'last_login', label: 'Oxirgi kirish', render: (r) => POS.dt(r.last_login || '') || '—' },
+    { key: 'active', label: 'Holat', raw: true, render: (r) => r.active ? '<span class="tag ok">faol</span>' : '<span class="tag err">bloklangan</span>' },
+    { key: 'act', label: '', raw: true, render: (r) => IS_ADMIN
+      ? `<button class="btn sm" data-e title="Tahrirlash">${POS.icon('pencil')}</button> <button class="btn sm ${r.active ? 'warn' : 'ok'}" data-t>${r.active ? 'Blok' : 'Ochish'}</button>` : '' },
+  ],
+};
+Panel.crud(cfg).then(() => {
+  document.getElementById('list').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    const row = (cfg._visible || cfg.data || [])[parseInt(tr.dataset.i, 10)]; if (!row) return;
+    if (e.target.closest('[data-e]')) {
+      const v = await POS.formModal({ title: 'Xodimni tahrirlash: ' + row.name, fields: fields(row), values: row, wide: true });
+      if (!v) return;
+      v.id = row.id;
+      if (!v.password) delete v.password;
+      if (!v.pin) v.clear_pin = true;
+      try { await POS.api('/api/users', { method: 'POST', body: v }); POS.toast('Saqlandi', 'ok'); cfg.reload(); }
+      catch (err) { POS.toast(POS.esc(err.message), 'err', 5000); }
+    }
+    if (e.target.closest('[data-t]')) {
+      try { await POS.api(`/api/users/${row.id}/toggle`, { method: 'POST', body: {} }); POS.toast('O\'zgartirildi', 'ok'); cfg.reload(); }
+      catch (err) { POS.toast(POS.esc(err.message), 'err', 5000); }
+    }
+  });
+});
+
+(async () => {
+  let p;
+  try {
+    p = await POS.api('/api/permissions');
+  } catch (e) { POS.toast(e.message, 'err', 5000); return; }
+  const L = (s) => (window.t ? window.t(s) : s);
+  const NAME = { pos: 'Savdo terminali', 'products.view': 'Mahsulotlarni ko\'rish', 'products.edit': 'Mahsulotlarni tahrirlash',
+    'stock.view': 'Qoldiqni ko\'rish', 'stock.edit': 'Qoldiqni tahrirlash', 'orders.view': 'Buyurtmalarni ko\'rish',
+    'orders.edit': 'Buyurtmalarni tahrirlash', transfers: 'Ko\'chirishlar', reports: 'Hisobotlar', customers: 'Mijozlar',
+    promotions: 'Aksiyalar', 'shift.own': 'O\'z smenasi', 'shift.view': 'Barcha smenalar', 'discount.small': 'Chegirma ≤10%',
+    'discount.big': 'Chegirma >10%', 'price.override': 'Narxni o\'zgartirish', 'returns.own': 'Qaytarish',
+    'returns.all': 'Har qanday qaytarish', 'audit.view': 'Audit', 'users.view': 'Xodimlar ro\'yxati',
+    settings: 'Sozlamalar', '*': 'TOLIQ RUXSAT' };
+  POS.liveTable(document.getElementById('rolebox'), [
+    { key: 'role', label: 'Rol', raw: true, render: (r) => `<b>${POS.esc(p.roles[r.role] || r.role)}</b>` },
+    { key: 'perms', label: 'Imkoniyatlar', raw: true, render: (r) => r.perms.map((x) => `<span class="tag">${POS.esc(L(NAME[x] || x))}</span>`).join(' ') },
+  ], Object.entries(p.role_perms).map(([role, perms]) => ({ role, perms })));
+})();
+</script>
+{% endblock %}

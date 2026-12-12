@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+<div id="kpis"></div>
+<div class="grid-3 mt">
+  <div class="panel">
+    <div class="ph">{{ _("So'nggi 30 kun dinamikasi") }} <a class="btn sm" href="{{ url_for('reports.panel', page='sales') }}">{{ _("Batafsil") }} {{ icon('arrow-right') }}</a></div>
+    <div class="pb"><div class="chart-box"><canvas id="ch-trend"></canvas></div></div>
+  </div>
+  <div class="panel">
+    <div class="ph">{{ _("So'nggi savdolar") }}</div>
+    <div class="pb scroll-x" id="recent"></div>
+  </div>
+</div>
+<div class="grid-2 mt">
+  <div class="panel">
+    <div class="ph">{{ _("Oy bo'yicha eng ko'p sotilgan") }}</div>
+    <div class="pb"><div class="chart-box"><canvas id="ch-top"></canvas></div></div>
+    <div class="pb scroll-x" id="top-list"></div>
+  </div>
+  <div class="panel">
+    <div class="ph">{{ _("Kun bo'yicha soatlik faollik") }} <span class="hint">{{ _("oy boshidan") }}</span></div>
+    <div class="pb"><div class="chart-box"><canvas id="ch-hour"></canvas></div></div>
+  </div>
+</div>
+<div class="panel mt">
+  <div class="ph">{{ icon('warn') }} {{ _("Qoldiq kamaygan mahsulotlar") }} <a class="btn sm" href="{{ url_for('admin.page', page='stock') }}">{{ _("Qoldiqqa") }} {{ icon('arrow-right') }}</a></div>
+  <div class="pb scroll-x" id="low"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(async function () {
+  let d;
+  try {
+    d = await POS.api('/api/dashboard');
+  } catch (e) { POS.toast(e.message, 'err', 5000); return; }
+  const t = d.today, m = d.month;
+  // t() — i18n.js tarjimasi; bu yerda `t` nomi band bo'lgani uchun window.t
+  const L = (s) => window.t(s);
+  // Ko'plik formasi (ru: 1 чек / 2 чека / 5 чеков)
+  const P = (s, n) => (window.tp ? window.tp(s, n) : window.t(s));
+  Panel.kpis('kpis', [
+    { k: 'Bugungi tushum', v: POS.money(t.revenue), s: `${t.orders} ${P('ta chek', t.orders)} · ${L('o\'rt.')} ${POS.money(t.avg_check)}`, cls: 'ok' },
+    { k: 'Bugungi yalpi foyda', v: POS.money(t.gross_profit), s: `${L('marja')} ${POS.num(t.margin)}%` },
+    { k: 'Oy tushumi', v: POS.money(m.revenue), s: `${m.orders} ${P('ta chek', m.orders)} · ${m.returns} ${P('ta qaytarish', m.returns)}` },
+    { k: 'Oy chegirmalari', v: POS.money(m.discounts), s: `${L('soliq')} ${POS.money(m.taxes)}` },
+    { k: 'Ombor qiymati', v: POS.money(m.stock_value), s: 'tannarx bo\'yicha' },
+    { k: 'Faol mijozlar (oy)', v: m.customers, s: `${d.low.length} ${P('ta mahsulot tugayapti', d.low.length)}`, cls: d.low.length ? 'err' : '' },
+  ]);
+  POS.chart(document.getElementById('ch-trend'), {
+    type: 'bar', labels: d.trend.map((x) => x.date.slice(5)),
+    series: [{ name: L('Tushum'), data: d.trend.map((x) => x.revenue) }],
+  });
+  POS.chart(document.getElementById('ch-top'), {
+    type: 'bar', labels: d.top.map((x) => x.name.slice(0, 14)),
+    series: [{ name: L('Tushum'), data: d.top.map((x) => x.revenue) }],
+  });
+  POS.chart(document.getElementById('ch-hour'), {
+    type: 'line', labels: d.hour.map((x) => x.hour.slice(0, 2)),
+    series: [{ name: L('Tushum'), data: d.hour.map((x) => x.revenue) }],
+  });
+  POS.liveTable(document.getElementById('top-list'), [
+    { key: 'name', label: 'Mahsulot' }, { key: 'qty', label: 'Dona', align: 'right', render: (r) => POS.num(r.qty) },
+    { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) }], d.top);
+  POS.liveTable(document.getElementById('recent'), [
+    { key: 'number', label: 'Chek' },
+    { key: 'created_at', label: 'Vaqt', type: 'date', render: (r) => POS.dt(r.created_at).slice(5) },
+    { key: 'user_name', label: 'Kassir' },
+    { key: 'total', label: 'Summa', align: 'right', render: (r) => POS.money(r.total) },
+  ], d.recent);
+  POS.liveTable(document.getElementById('low'), [
+    { key: 'sku', label: 'Artikul' }, { key: 'name', label: 'Nomi' },
+    { key: 'qty', label: 'Qoldiq', align: 'right', raw: true, render: (r) => `<span class="${r.qty <= 0 ? 'low' : ''}">${POS.num(r.qty)} ${POS.esc(POS.unit(r.unit))}</span>` },
+    { key: 'min_stock', label: 'Minimal', align: 'right', render: (r) => POS.num(r.min_stock) },
+    { key: 'suggest', label: 'Buyurtmaga', align: 'right', render: (r) => POS.num(Math.max(0, Math.ceil(r.min_stock * 2 - r.qty))) },
+  ], d.low, { empty: 'Hammasi yetarli' });
+})();
+</script>
+{% endblock %}

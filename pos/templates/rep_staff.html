@@ -1,0 +1,46 @@
+{% extends "rep_base.html" %}
+{% block chartbox %}
+<div class="panel mt"><div class="ph">{{ _("Xodimlar tushumi") }}</div><div class="pb"><div class="chart-box"><canvas id="chart"></canvas></div></div></div>
+{% endblock %}
+{% block rep %}
+Panel.report({
+  name: 'by-user', presets: true,
+  colFilters: {
+    name: { value: '', ph: 'Xodim' },
+    orders: { value: '', type: 'number', ph: '0' },
+    revenue: { value: '', type: 'number', ph: '0' },
+    avg: { value: '', type: 'number', ph: '0' },
+    profit: { value: '', type: 'number', ph: '0' },
+    discounts: { value: '', type: 'number', ph: '0' },
+    share: { value: '', type: 'number', ph: '%' },
+  },
+  summary: (rows) => {
+    const rev = rows.reduce((a, r) => a + r.revenue, 0);
+    const ord = rows.reduce((a, r) => a + r.orders, 0);
+    const prof = rows.reduce((a, r) => a + r.profit, 0);
+    return `<div class="cards">
+      <div class="card"><div class="k">{{ _("Xodimlar") }}</div><div class="v">${rows.length}</div></div>
+      <div class="card ok"><div class="k">{{ _("Umumiy tushum") }}</div><div class="v">${POS.money(rev)}</div></div>
+      <div class="card"><div class="k">{{ _("Cheklar") }}</div><div class="v">${ord}</div></div>
+      <div class="card"><div class="k">{{ _("Yalpi foyda") }}</div><div class="v">${POS.money(prof)}</div></div></div>`;
+  },
+  columns: [
+    { key: 'name', label: 'Xodim' },
+    { key: 'orders', label: 'Cheklar', align: 'right' },
+    { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) },
+    { key: 'avg', label: "O'rtacha chek", align: 'right', render: (r) => POS.money(r.avg) },
+    { key: 'profit', label: 'Foyda', align: 'right', render: (r) => POS.money(r.profit) },
+    { key: 'discounts', label: 'Chegirmalar', align: 'right', render: (r) => POS.money(r.discounts) },
+    { key: 'share', label: 'Ulush', align: 'right', render: (r) => r.share + '%' },
+  ],
+  after: (rows) => {
+    const tot = rows.reduce((a, x) => a + x.revenue, 0) || 1;
+    rows.forEach((r) => {
+      r.avg = r.orders ? r.revenue / r.orders : 0;
+      r.share = Math.round(r.revenue / tot * 100);
+    });
+  },
+  chart: (rows) => ({ type: 'bar', labels: rows.map((r) => String(r.name).split(' ')[0]),
+    series: [{ data: rows.map((r) => r.revenue) }] }),
+});
+{% endblock %}

@@ -1,0 +1,159 @@
+{% macro icon(name, cls='') -%}
+{# Yagona chiziqli ikonka to'plami (24x24, 1.7px, yumaloq uchlar).
+   `stroke="currentColor"` — rang CSS'dan keladi, ya'ni yorug'/qorong'u
+   mavzu va faol band rangiga avtomatik moslashadi. #}
+<svg class="ico {{ cls }}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+     stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+     focusable="false">{% if name == 'cart' %}
+  <circle cx="9" cy="20" r="1.4"/><circle cx="18" cy="20" r="1.4"/>
+  <path d="M2.5 3.5h2.2l2.3 11.2a1.6 1.6 0 0 0 1.6 1.3h8.6a1.6 1.6 0 0 0 1.6-1.3L20.5 7H6"/>
+{% elif name == 'dashboard' %}
+  <rect x="3" y="3" width="7.5" height="8.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="5" rx="1.6"/>
+  <rect x="13.5" y="11" width="7.5" height="10" rx="1.6"/><rect x="3" y="14.5" width="7.5" height="6.5" rx="1.6"/>
+{% elif name == 'tag' %}
+  <path d="M20.6 12.4 12.4 20.6a2 2 0 0 1-2.8 0l-6.2-6.2a2 2 0 0 1-.6-1.4V4.6a1.6 1.6 0 0 1 1.6-1.6h8.4a2 2 0 0 1 1.4.6l6.4 6.4a2 2 0 0 1 0 2.4Z"/>
+  <circle cx="8" cy="8" r="1.5"/>
+{% elif name == 'box' %}
+  <path d="M20.5 8.2v7.6a2 2 0 0 1-1 1.7l-6.5 3.7a2 2 0 0 1-2 0l-6.5-3.7a2 2 0 0 1-1-1.7V8.2a2 2 0 0 1 1-1.7l6.5-3.7a2 2 0 0 1 2 0l6.5 3.7a2 2 0 0 1 1 1.7Z"/>
+  <path d="M3.8 7.3 12 12l8.2-4.7M12 21.3V12"/>
+{% elif name == 'receipt' %}
+  <path d="M6 2.8h12a1 1 0 0 1 1 1v17.4l-3-1.8-3 1.8-3-1.8-3 1.8V3.8a1 1 0 0 1 1-1Z"/>
+  <path d="M9 8h6M9 12h6"/>
+{% elif name == 'inbox' %}
+  <path d="M20.5 12.5v5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-5"/>
+  <path d="M3 12.5h4.6l1.6 2.6h5.6l1.6-2.6H21L18.4 5a2 2 0 0 0-1.9-1.4H7.5A2 2 0 0 0 5.6 5Z"/>
+{% elif name == 'clipboard' %}
+  <path d="M9 4.5H7.5a2 2 0 0 0-2 2v12.5a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V6.5a2 2 0 0 0-2-2H15"/>
+  <rect x="9" y="2.8" width="6" height="3.4" rx="1.2"/>
+  <path d="M8.8 11.5h6.4M8.8 15.5h4.4"/>
+{% elif name == 'transfer' %}
+  <path d="M3.5 8h13.5l-3.4-3.4M20.5 16H7l3.4 3.4"/>
+{% elif name == 'users' %}
+  <circle cx="9" cy="8" r="3.4"/>
+  <path d="M2.8 20.2a6.4 6.4 0 0 1 12.4 0"/>
+  <path d="M16.4 5.2a3.4 3.4 0 0 1 0 6.6M18 14.6a6.4 6.4 0 0 1 3.2 5.6"/>
+{% elif name == 'target' %}
+  <circle cx="12" cy="12" r="8.6"/><circle cx="12" cy="12" r="4.6"/><circle cx="12" cy="12" r="1"/>
+{% elif name == 'trend' %}
+  <path d="M3 20.2h18"/>
+  <path d="M4 15.5l5-5 3.6 3.4L20 6.6"/>
+  <path d="M15.4 6.6H20v4.6"/>
+{% elif name == 'trophy' %}
+  <path d="M7.5 3.5h9v5a4.5 4.5 0 0 1-9 0Z"/>
+  <path d="M7.5 5H5a2 2 0 0 0 2 3.6M16.5 5H19a2 2 0 0 1-2 3.6"/>
+  <path d="M12 13v3.5M8.5 20.5h7M9.8 16.5h4.4l.8 4H9Z"/>
+{% elif name == 'archive' %}
+  <rect x="2.8" y="3.8" width="18.4" height="4.4" rx="1.4"/>
+  <path d="M4.6 8.2v10a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2v-10"/>
+  <path d="M9.8 12h4.4"/>
+{% elif name == 'user' %}
+  <circle cx="12" cy="8" r="3.8"/>
+  <path d="M4.6 20.4a7.4 7.4 0 0 1 14.8 0"/>
+{% elif name == 'cash' %}
+  <rect x="2.6" y="6" width="18.8" height="12" rx="2"/>
+  <circle cx="12" cy="12" r="2.6"/>
+  <path d="M6 9.6v4.8M18 9.6v4.8"/>
+{% elif name == 'clock' %}
+  <circle cx="12" cy="12" r="8.8"/>
+  <path d="M12 7.2V12l3.2 1.9"/>
+{% elif name == 'lock' %}
+  <rect x="4.5" y="10.2" width="15" height="10.3" rx="2.2"/>
+  <path d="M8 10.2V7.6a4 4 0 0 1 8 0v2.6"/>
+  <path d="M12 14.4v2.2"/>
+{% elif name == 'scroll' %}
+  <path d="M6.5 3.5h11a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-11"/>
+  <path d="M6.5 3.5a2 2 0 0 0-2 2v2.2h4V5.5a2 2 0 0 0-2-2Z"/>
+  <path d="M8.5 11h7M8.5 15h4.6"/>
+{% elif name == 'settings' %}
+  <circle cx="12" cy="12" r="3.1"/>
+  <path d="M19.2 14.4a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1h-.2a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h.1a1.6 1.6 0 0 0 1-1.5v-.2a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v.1a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/>
+{% elif name == 'sun' %}
+  <circle cx="12" cy="12" r="4.2"/>
+  <path d="M12 2.6v2.2M12 19.2v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.6 12h2.2M19.2 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"/>
+{% elif name == 'moon' %}
+  <path d="M20.5 14.4A8.6 8.6 0 0 1 9.6 3.5a8.8 8.8 0 1 0 10.9 10.9Z"/>
+{% elif name == 'pin' %}
+  <path d="M12 21.2s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/>
+  <circle cx="12" cy="10.2" r="2.6"/>
+{% elif name == 'logout' %}
+  <path d="M9.5 21H5.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+  <path d="M16 16.5 20.5 12 16 7.5M20.5 12H9.5"/>
+{% elif name == 'trash' %}
+  <path d="M4 6.5h16"/>
+  <path d="M9.5 6.5V4.8a1.3 1.3 0 0 1 1.3-1.3h2.4a1.3 1.3 0 0 1 1.3 1.3v1.7"/>
+  <path d="M6.3 6.5l.9 12.4a2 2 0 0 0 2 1.9h5.6a2 2 0 0 0 2-1.9l.9-12.4"/>
+  <path d="M10.3 10.5v6M13.7 10.5v6"/>
+{% elif name == 'printer' %}
+  <path d="M7 8.5V3.8h10v4.7"/>
+  <path d="M7 17.5H5.4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h13.2a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H17"/>
+  <path d="M7 13.5h10v6.7H7Z"/>
+  <path d="M17.4 11.6h.1"/>
+{# --- Boshqa sahifalar (CRUD jadvallar, hisobotlar, sozlamalar) --- #}
+{% elif name == 'pencil' %}
+  <path d="M4 20h4.2L20.4 7.8a2.1 2.1 0 0 0 0-3l-1.2-1.2a2.1 2.1 0 0 0-3 0L4 15.8Z"/>
+  <path d="M14.6 5.4 18.6 9.4"/>
+{% elif name == 'save' %}
+  <path d="M4.5 6.2a1.7 1.7 0 0 1 1.7-1.7h9.3L19.5 8.5v9.3a1.7 1.7 0 0 1-1.7 1.7H6.2a1.7 1.7 0 0 1-1.7-1.7Z"/>
+  <path d="M8 4.5v5h7v-5M8 19.5v-5.5h8v5.5"/>
+{% elif name == 'check' %}
+  <path d="M4.5 12.8 9.5 18 19.5 6.5"/>
+{% elif name == 'download' %}
+  <path d="M12 3.8v11"/>
+  <path d="M7.5 10.5 12 15l4.5-4.5"/>
+  <path d="M4.5 19.5h15"/>
+{% elif name == 'upload' %}
+  <path d="M12 15.5v-11"/>
+  <path d="M7.5 8.8 12 4.3l4.5 4.5"/>
+  <path d="M4.5 19.5h15"/>
+{% elif name == 'send' %}
+  <path d="M20.5 3.5 3.5 10.2l7 2.8 2.8 7Z"/>
+  <path d="M20.5 3.5 10.5 13"/>
+{% elif name == 'warn' %}
+  <path d="M12 3.6 21.2 19.6H2.8Z"/>
+  <path d="M12 9.6v4.4M12 17h.01"/>
+{% elif name == 'arrow-right' %}
+  <path d="M4.5 12h15"/>
+  <path d="M14 6.5 19.5 12 14 17.5"/>
+{% elif name == 'thumb' %}
+  <path d="M7.5 20.5V10l4-6.5a2 2 0 0 1 2.9 2.4L13 10h5.4a2 2 0 0 1 2 2.4l-1.4 6a2 2 0 0 1-2 1.6Z"/>
+  <path d="M7.5 10.5H4.2a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h3.3"/>
+{% elif name == 'stop' %}
+  <rect x="5" y="5" width="14" height="14" rx="2.4"/>
+{% elif name == 'percent' %}
+  <path d="M18.5 5.5 5.5 18.5"/>
+  <circle cx="7.8" cy="7.8" r="2.6"/><circle cx="16.2" cy="16.2" r="2.6"/>
+{% elif name == 'move' %}
+  <path d="M12 3.5v17M3.5 12h17"/>
+  <path d="M9 6.5 12 3.5 15 6.5M9 17.5 12 20.5 15 17.5M6.5 9 3.5 12 6.5 15M17.5 9 20.5 12 17.5 15"/>
+{# --- Savdo terminali (pos.html / pos.js) --- #}
+{% elif name == 'plus' %}
+  <path d="M12 4.5v15M4.5 12h15"/>
+{% elif name == 'pause' %}
+  <path d="M9 4.5v15M15 4.5v15"/>
+{% elif name == 'wrench' %}
+  <path d="M14.8 6.8a4.6 4.6 0 0 0 5.7 5.7l-8 8a2.4 2.4 0 0 1-3.4-3.4Z"/>
+  <path d="M14.8 6.8 18 3.6a4.6 4.6 0 0 1 2.5 2.5l-3.2 3.2"/>
+{% elif name == 'user-check' %}
+  <circle cx="10" cy="8" r="3.6"/>
+  <path d="M3.4 20.4a6.8 6.8 0 0 1 11.5-4.4"/>
+  <path d="M15.5 18.2l2 2 3.5-3.8"/>
+{% elif name == 'undo' %}
+  <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H8"/>
+  <path d="M8 4.5 3.5 9 8 13.5"/>
+{% elif name == 'x' %}
+  <path d="M5.5 5.5 18.5 18.5M18.5 5.5 5.5 18.5"/>
+{% elif name == 'card' %}
+  <rect x="2.6" y="5" width="18.8" height="14" rx="2.4"/>
+  <path d="M2.6 9.8h18.8M6.4 15h3.6"/>
+{% elif name == 'bank' %}
+  <path d="M3.4 9.6 12 4.4l8.6 5.2"/>
+  <path d="M5.6 9.6v8.4M10 9.6v8.4M14 9.6v8.4M18.4 9.6v8.4"/>
+  <path d="M3.4 20.4h17.2"/>
+{% elif name == 'star' %}
+  <path d="m12 3.6 2.6 5.4 5.9.8-4.3 4.1 1.1 5.9-5.3-2.9-5.3 2.9 1.1-5.9L3.5 9.8l5.9-.8Z"/>
+{% elif name == 'cash' %}
+  <rect x="2.8" y="6.6" width="18.4" height="10.8" rx="1.8"/>
+  <circle cx="12" cy="12" r="2.5"/>
+  <path d="M6.3 12h.01M17.7 12h.01"/>
+{%- endif %}</svg>
+{%- endmacro %}

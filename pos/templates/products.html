@@ -1,0 +1,152 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN_EDIT = {{ 'true' if has_perm(user, 'products.edit') else 'false' }};
+
+function fields(row) {
+  return [
+    { name: 'name', label: 'Nomi', required: true, full: true },
+    { name: 'sku', label: 'Artikul (SKU)', ph: 'bo\'sh bo\'lsa avtomatik' },
+    { name: 'barcode', label: 'Shttrix', ph: 'skaner bilan o\'qiladi' },
+    { name: 'category_id', label: 'Kategoriya', type: 'select', api: '/api/categories' },
+    { name: 'supplier_id', label: 'Yetkazib beruvchi', type: 'select', api: '/api/suppliers' },
+    { name: 'price', label: 'Sotish narxi (so\'m)', type: 'money', required: true },
+    { name: 'cost_price', label: 'Tannarx (so\'m)', type: 'money' },
+    { name: 'unit', label: 'O\'lchov birligi', type: 'select', api: '/api/units', default: 'dona' },
+    { name: 'tax_percent', label: 'Soliq %', type: 'number', default: {{ settings.tax_percent }} },
+    { name: 'min_stock', label: 'Minimal qoldiq', type: 'number', default: 0 },
+    { name: 'track_stock', label: 'Qoldiq kuzatiladi', type: 'checkbox', default: true },
+    { name: 'is_service', label: 'Xizmat (qoldiqsiz)', type: 'checkbox' },
+    { name: 'active', label: 'Faol', type: 'checkbox', default: true },
+    { name: 'note', label: 'Izoh', type: 'textarea', full: true },
+  ];
+}
+
+const cfg = {
+  url: '/api/products', saveUrl: '/api/products', mount: 'list',
+  filters: [{ name: 'search', label: 'Nomi / artikuli / shttrix' }],
+  colFilters: {
+    sku: { value: '', ph: 'FV…' },
+    name: { value: '', ph: 'Nomi' },
+    price: { value: '', type: 'number', ph: '0' },
+    cost_price: { value: '', type: 'number', ph: '0' },
+    margin: { value: '', type: 'number', ph: '%' },
+    stock: { value: '', type: 'number', ph: '0' },
+    min_stock: { value: '', type: 'number', ph: '0' },
+    active: { value: '', type: 'select', options: [{ value: '1', label: 'Faol' }, { value: '0', label: 'Yopilgan' }] },
+  },
+  create: fields, createText: `${POS.icon('plus')} Mahsulot`, editTitle: 'Mahsulotni tahrirlash',
+  columns: [
+    { key: 'sku', label: 'Artikul' },
+    { key: 'name', label: 'Nomi', raw: true, render: (r) => `${POS.esc(r.name)}${r.variant_label ? ` <span class="tag">${POS.esc(r.variant_label)}</span>` : ''}${r.is_service ? ' <span class="tag info">xizmat</span>' : ''}` },
+    { key: 'price', label: 'Narx', align: 'right', render: (r) => POS.money(r.price) },
+    { key: 'cost_price', label: 'Tannarx', align: 'right', render: (r) => POS.money(r.cost_price) },
+    { key: 'margin', label: 'Marja', align: 'right', render: (r) => r.margin !== null && r.margin !== undefined ? r.margin + '%' : '—' },
+    { key: 'stock', label: 'Qoldiq', align: 'right', raw: true, render: (r) => r.is_service ? '—' : `<span class="${r.stock <= r.min_stock ? 'low' : ''}">${POS.num(r.stock)}</span>` },
+    { key: 'min_stock', label: 'Min', align: 'right', render: (r) => POS.num(r.min_stock) },
+    { key: 'active', label: 'Holat', raw: true, render: (r) => r.active ? '<span class="tag ok">faol</span>' : '<span class="tag off">yopilgan</span>' },
+    { key: 'act', label: '', raw: true, render: () => CAN_EDIT ? `<button class="btn sm" data-e title="Tahrirlash">${POS.icon('pencil')}</button> <button class="btn sm" data-v title="Variant qo'shish">＋var</button> <button class="btn sm danger" data-d title="O'chirish">${POS.icon('trash')}</button>` : '' },
+  ],
+  onRow: (row) => { detail(row); },
+  after: (rows) => { rows.forEach((r) => { r.margin = r.price ? Math.round((r.price - r.cost_price) / r.price * 100) : null; }); },
+};
+Panel.crud(cfg).then(() => {
+  const el = document.getElementById('list');
+  el.addEventListener('click', (e) => {
+    const tr = e.target.closest('tr');
+    if (!tr) return;
+    const i = parseInt(tr.dataset.i, 10);
+    // Joriy ko'rinadigan qatorlar (filtr/saralashdan keyingi tartib)
+    const row = cfg._visible ? cfg._visible[i] : (cfg.data || [])[i];
+    if (!row) return;
+    if (e.target.closest('[data-e]')) { Panel.editForm(cfg, row); return; }
+    if (e.target.closest('[data-d]')) { Panel.remove(cfg, row, row.name); return; }
+    if (e.target.closest('[data-v]')) { addVariant(row); return; }
+  });
+});
+
+async function addVariant(row) {
+  const v = await POS.formModal({
+    title: `Variant: ${row.name}`,
+    fields: [
+      { name: 'variant_label', label: 'Variant nomi (masalan Qizil / L)', required: true },
+      { name: 'sku', label: 'Artikul', ph: row.sku + '-…' },
+      { name: 'barcode', label: 'Shttrix' },
+      { name: 'price', label: 'Narx', type: 'money' },
+      { name: 'cost_price', label: 'Tannarx', type: 'money' },
+    ],
+  });
+  if (!v) return;
+  await POS.api(`/api/products/${row.id}/variants`, { method: 'POST', body: v });
+  POS.toast('Variant qo\'shildi', 'ok');
+  location.reload();
+}
+
+async function detail(row) {
+  const d = await POS.api('/api/products/' + row.id);
+  const m = POS.modal({ title: d.name, wide: true });
+  m.body.innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="k">Narx</div><div class="v">${POS.money(d.price)}</div></div>
+      <div class="card"><div class="k">Tannarx</div><div class="v">${POS.money(d.cost_price)}</div></div>
+      <div class="card"><div class="k">Qoldiq</div><div class="v">${POS.num(d.stock)}</div><div class="s">${POS.esc(POS.unit(d.unit))}</div></div>
+      <div class="card"><div class="k">Qoldiq qiymati</div><div class="v">${POS.money(d.stock * d.cost_price)}</div></div>
+    </div>
+    ${d.variants && d.variants.length ? `<h4>Variantlar</h4><div id="tab-var"></div>` : ''}
+    <div class="tabs mt"><div class="tab on" data-t="mv">Qoldiq harakatlari</div><div class="tab" data-t="hs">Sotuv tarixi</div></div>
+    <div id="tab-mv" class="scroll-x"></div>
+    <div id="tab-hs" class="scroll-x" style="display:none"></div>`;
+  if (d.variants && d.variants.length) {
+    POS.liveTable(m.body.querySelector('#tab-var'), [
+      { key: 'variant_label', label: 'Variant' }, { key: 'sku', label: 'Artikul' },
+      { key: 'barcode', label: 'Shttrix' },
+      { key: 'price', label: 'Narx', align: 'right', render: (r) => POS.money(r.price) },
+      { key: 'stock', label: 'Qoldiq', align: 'right', render: (r) => POS.num(r.stock) },
+    ], d.variants);
+  }
+  POS.liveTable(m.body.querySelector('#tab-mv'), [
+    { key: 'created_at', label: 'Vaqt', type: 'date' },
+    { key: 'kind', label: 'Turi' }, { key: 'qty', label: 'Miqdor', align: 'right', render: (r) => POS.num(r.qty) },
+    { key: 'ref', label: 'Asos' }, { key: 'loc_name', label: 'Obyekt' }], d.movements);
+  POS.liveTable(m.body.querySelector('#tab-hs'), [
+    { key: 'number', label: 'Chek' }, { key: 'created_at', label: 'Vaqt', type: 'date' },
+    { key: 'qty', label: 'Miqdor', align: 'right', render: (r) => POS.num(r.qty) },
+    { key: 'price', label: 'Narx', align: 'right', render: (r) => POS.money(r.price / 1000) },
+    { key: 'line_total', label: 'Summa', align: 'right', render: (r) => POS.money(r.line_total / 1000) }], d.history);
+  m.body.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
+    m.body.querySelectorAll('.tab').forEach((x) => x.classList.remove('on'));
+    t.classList.add('on');
+    m.body.querySelector('#tab-mv').style.display = t.dataset.t === 'mv' ? '' : 'none';
+    m.body.querySelector('#tab-hs').style.display = t.dataset.t === 'hs' ? '' : 'none';
+  });
+  if (CAN_EDIT) {
+    m.foot.innerHTML = `<button class="btn" id="ed">${POS.icon('pencil')} Tahrirlash</button>
+      <button class="btn" id="adj">${POS.icon('box')} Qoldiqni o'zgartirish</button><button class="btn primary" data-close>Yopish</button>`;
+    m.foot.querySelector('#ed').onclick = () => { m.close(); Panel.editForm(cfg, d); };
+    m.foot.querySelector('#adj').onclick = async () => {
+      m.close();
+      const v = await POS.formModal({
+        title: 'Qoldiq harakati: ' + d.name,
+        fields: [
+          { name: 'kind', label: 'Turi', type: 'select', default: 'receipt', options: [
+            { value: 'receipt', label: 'Qo\'shimcha kelib tushdi' }, { value: 'writeoff', label: 'Yozib tashlash (yo\'qotish)' },
+            { value: 'manual', label: 'Boshqa' }] },
+          { name: 'qty', label: 'Miqdor (+ / −)', type: 'number', step: '0.001', required: true },
+          { name: 'note', label: 'Izoh / hujjat raqami', full: true },
+        ],
+      });
+      if (!v) return;
+      await POS.api('/api/stock/adjust', { method: 'POST', body: { product_id: d.id, ...v } });
+      POS.toast('Qoldiq o\'zgartirildi', 'ok');
+      location.reload();
+    };
+  }
+}
+</script>
+{% endblock %}

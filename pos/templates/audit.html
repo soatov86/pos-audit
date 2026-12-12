@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const cfg = {
+  url: '/api/audit', mount: 'list',
+  filters: [
+    { name: 'action', label: 'Amal (masalan: sale, product, user)' },
+    { name: 'from', label: '', type: 'select', options: [
+      { value: '', label: 'Istalgan vaqt' }, { value: '{{ today }}', label: 'Bugun' },
+      { value: '{{ (today[:8] ~ "01") }}', label: 'Bu oy' }] },
+  ],
+  colFilters: {
+    created_at: { value: '', type: 'date', ph: 'Vaqt' },
+    user_name: { value: '', ph: 'Xodim' },
+    action: { value: '', ph: 'Amal' },
+    entity: { value: '', ph: 'Turi' },
+    entity_id: { value: '', ph: 'ID' },
+    detail: { value: '', ph: 'Tafsilot' },
+    ip: { value: '', ph: 'IP' },
+  },
+  columns: [
+    { key: 'created_at', label: 'Vaqt', render: (r) => POS.dt(r.created_at) },
+    { key: 'user_name', label: 'Xodim', render: (r) => POS.esc(r.user_name || '—') },
+    { key: 'action', label: 'Amal', raw: true, render: (r) => `<span class="tag info">${POS.esc(r.action)}</span>` },
+    { key: 'entity', label: 'Obyekt turi' },
+    { key: 'entity_id', label: 'ID', align: 'right' },
+    { key: 'detail', label: 'Batafsil' },
+    { key: 'ip', label: 'IP' },
+  ],
+};
+Panel.crud(cfg);
+</script>
+{% endblock %}

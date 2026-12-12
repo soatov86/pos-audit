@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>Amaliyotlar tekshiruvi</title>
+<style>
+ body{font-family:system-ui,Arial;margin:16px;background:#0f1115;color:#e6e8ee}
+ h1{font-size:17px} #log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+</style></head><body>
+<h1>Amaliyot funksiyalari — haqiqiy brauzer sessiyasida, 3 tilda (xato xabarlari ham)</h1>
+<script>
+/* Alohida blok: asosiy skriptda sintaksis/xato bo'lsa, shu ko'rinadi.
+   Aks holda sahifa jim «...» da qoladi va sababsiz turgan joyini bilib bo'lmaydi. */
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('log');
+  el.textContent = 'JS XATO: ' + e.message + ' @qator ' + e.lineno;
+  document.title = 'OPS-CHECK JS XATO: ' + e.message;
+});
+setTimeout(function () {
+  var el = document.getElementById('log');
+  if (el.textContent === '...') {
+    el.textContent = 'TO\'XTADI: 25 s ichida boshlanmadi (skript ishga tushmagan)';
+    document.title = 'OPS-CHECK: skript ishga tushmadi';
+  }
+}, 25000);
+</script>
+<div id="log">...</div>
+<script>
+const L = [];
+function say(s){ L.push(s); document.getElementById('log').textContent = L.join('\n'); }
+let FAILS = 0;
+function ok(g, n, x){ say(`  OK   [${g}] ${n}${x ? ' :: ' + x : ''}`); }
+function bad(g, n, x){ FAILS++; say(`  XATO [${g}] ${n} :: ${x}`); }
+
+let CSRF = '';
+async function boot(){
+  const r = await fetch('/api/bootstrap', {credentials:'same-origin'});
+  const d = await r.json(); CSRF = d.csrf; return d;
+}
+async function api(method, path, body){
+  const o = {method, credentials:'same-origin', headers:{'X-CSRF-Token': CSRF}};
+  if (body !== undefined){ o.headers['Content-Type']='application/json'; o.body = JSON.stringify(body); }
+  const r = await fetch(path, o);
+  let d = null; try { d = await r.json(); } catch(e){}
+  return {status: r.status, data: d};
+}
+function langNow(){
+  const m = /(?:^|; )pos_lang=([^;]+)/.exec(document.cookie);
+  return m ? m[1] : 'uz';
+}
+async function setLang(l){ await fetch('/lang/' + l + '?next=/admin/dashboard', {credentials:'same-origin'}); await boot(); }
+
+/* Xato xabari tarjima bo'lganmi.
+   UZ: xabar mavjud va kirill emas (server o'zbekcha originalni qaytadi).
+   EN/RU: xabarda o'zbekcha so'z qolmagan bo'lishi kerak.
+   ESKI versiya faqat tor UZ_MARK ro'yxatiga tayanardi — ro'yxatda yo'q so'zli
+   xabarlar asossiz «tarjimaga o'tib ketgan» deb hisoblanardi. */
+const UZ_WORDS = /\b(bo'lish|bo'sh|yetarli|topilmadi|mavjud|qayta|uchun|bilan|keyin|avval|holat|qoldiq|artikul|shttrix|tugagan|kiritildi|talab|ruxsat|o'chirilsinmi|sanoq|umumiy|yopildi|ochildi|mijozni|mahsulot|savdo|ball|ballar|kerak|teng|soni|dona|unda|bo'lmaydi|bo'ladi|kiritish)\b/i;
+function checkMsg(g, label, msg, lang, status){
+  if (msg === undefined || msg === null || msg === '') {
+    bad(g, label, 'xabar matni yo\'q (HTTP ' + status + ')'); return;
+  }
+  if (lang === 'uz') {
+    /[\u0400-\u04FF]/.test(msg)
+      ? bad(g, label, 'UZ so\'rovda kirill xabar: ' + msg)
+      : ok(g, label, msg);
+    return;
+  }
+  UZ_WORDS.test(msg)
+    ? bad(g, label + ' — tarjima bo\'lmagan', msg)
+    : ok(g, label, msg);
+}
+
+async function ops(lang){
+  const G = 'ops/' + lang;
+  const u = Date.now().toString().slice(-7);
+  let cat, prod, cust, sup, po, tr, cnt, promo, user;
+
+  let r = await api('POST','/api/categories',{name:'TEST Kat '+u});
+  if (r.status===200 && r.data.id){ cat=r.data.id; ok(G,'kategoriya yaratish','id='+cat); } else bad(G,'kategoriya yaratish',JSON.stringify(r));
+
+  r = await api('POST','/api/products',{name:'TEST Max '+u, sku:'TST-'+u, barcode:'9'+u+'0',
+    price:12345, cost_price:7000, unit:'dona', min_stock:3, category_id:cat, tax_percent:15, track_stock:true});
+  if (r.status===200 && r.data.id){ prod=r.data.id; ok(G,'mahsulot yaratish','id='+prod); } else bad(G,'mahsulot yaratish',JSON.stringify(r));
+
+  r = await api('GET','/api/products/scan/9'+u+'0');
+  (r.status===200 && r.data.id===prod) ? ok(G,'shttrix bo\'yicha topish', r.data.name) : bad(G,'shttrix',JSON.stringify(r));
+  r = await api('GET','/api/products/scan/TST-'+u);
+  (r.status===200 && r.data.id===prod) ? ok(G,'SKU bo\'yicha topish') : bad(G,'SKU bo\'yicha topish',JSON.stringify(r));
+
+  r = await api('POST','/api/products',{name:'  '});
+  r.status===400 ? checkMsg(G,'validatsiya: nom bo\'sh', r.data.error, lang) : bad(G,'nom bo\'sh',JSON.stringify(r));
+  r = await api('POST','/api/products',{name:'Dup', sku:'TST-'+u});
+  r.status===400 ? checkMsg(G,'validatsiya: SKU takror', r.data.error, lang) : bad(G,'SKU takror',JSON.stringify(r));
+
+  r = await api('POST','/api/stock/adjust',{product_id:prod,kind:'receipt',qty:20,note:'ops'});
+  r.status===200 ? ok(G,'qoldiq +20') : bad(G,'qoldiq +20',JSON.stringify(r));
+  r = await api('GET','/api/stock');
+  const srow = (r.data||[]).find(x=>x.id===prod);
+  (srow && Math.abs(srow.qty-20)<0.001) ? ok(G,'qoldiq 20 ga teng','qty='+srow.qty) : bad(G,'qoldiq 20',JSON.stringify(srow));
+  r = await api('POST','/api/stock/adjust',{product_id:prod,kind:'sihrlar',qty:1});
+  r.status===400 ? checkMsg(G,'validatsiya: noma\'lum harakat turi', r.data.error, lang) : bad(G,'noma\'lum harakat',JSON.stringify(r));
+
+  r = await api('POST','/api/suppliers',{name:'TEST Yet '+u, phone:'90'+u});
+  if (r.status===200 && r.data.id){ sup=r.data.id; ok(G,'yetkazuvchi yaratish'); } else bad(G,'yetkazuvchi',JSON.stringify(r));
+
+  r = await api('POST','/api/customers',{name:'TEST Mijoz '+u, phone:'99'+u, card_number:'C'+u, discount_percent:2});
+  if (r.status===200 && r.data.id){ cust=r.data.id; ok(G,'mijoz yaratish','id='+cust); } else bad(G,'mijoz yaratish',JSON.stringify(r));
+  r = await api('GET','/api/customers/by-card/C'+u);
+  (r.status===200 && r.data.id===cust) ? ok(G,'mijoz kartaga ko\'ra topildi') : bad(G,'mijoz karta',JSON.stringify(r));
+  r = await api('POST','/api/customers/'+cust+'/points',{points:200});
+  r.status===200 ? ok(G,'ball +200','ball='+(r.data&&r.data.points)) : bad(G,'ball +200',JSON.stringify(r));
+
+  // ---- savdo: naqd + tip + qaytim
+  const cart = {kind:'sale', items:[{product_id:prod, qty:2}], customer_id:cust,
+                payments:[{method:'cash', amount:40000, tip:500}]};
+  r = await api('POST','/api/preview',{items:[{product_id:prod,qty:2}], customer_id:cust});
+  r.status===200 ? ok(G,'preview hisoblandi','total='+r.data.total) : bad(G,'preview',JSON.stringify(r));
+  r = await api('POST','/api/sales', cart);
+  const saleId = r.data && r.data.id;
+  (r.status===200 && saleId) ? ok(G,'savdo (naqd+tip)', `${r.data.number} jami=${r.data.total} qaytim=${r.data.change} tip=${r.data.tip} ball+${r.data.points_earned}`)
+    : bad(G,'savdo',JSON.stringify(r));
+
+  // bo'lib to'lash
+  r = await api('POST','/api/sales',{kind:'sale', items:[{product_id:prod,qty:1}],
+    payments:[{method:'cash',amount:4000},{method:'card',amount:12000}]});
+  (r.status===200) ? ok(G,'bo\'lib to\'lash (naqd+karta)', (r.data.payments||[]).length+' ta to\'lov') : bad(G,'bo\'lib to\'lash',JSON.stringify(r));
+  // ball bilan
+  r = await api('POST','/api/sales',{kind:'sale', items:[{product_id:prod,qty:1}], customer_id:cust,
+    payments:[{method:'bonus',amount:1000},{method:'cash',amount:13000}]});
+  (r.status===200) ? ok(G,'ball bilan to\'lov', `yechilgan=${r.data.points_redeemed} qoldiq=${r.data.points_left}`) : bad(G,'ball bilan to\'lov',JSON.stringify(r));
+
+  // ---- qaytarish
+  r = await api('GET','/api/sales/'+saleId+'/cart');
+  r.status===200 ? ok(G,'qaytarish savatchasi',(r.data.items||[]).length+' qator') : bad(G,'qaytarish savatchasi',JSON.stringify(r));
+  r = await api('POST','/api/sales/'+saleId+'/refund',{items:[{product_id:prod,qty:1}], customer_id:cust});
+  r.status===200 ? ok(G,'qaytarish bajarildi', `${r.data.number} total=${r.data.total}`) : bad(G,'qaytarish',JSON.stringify(r));
+  r = await api('POST','/api/sales/'+saleId+'/refund',{items:[{product_id:prod,qty:999}],
+    payments:[{method:'cash',amount:1000}], customer_id:cust});
+  r.status===400 ? checkMsg(G,'validatsiya: ko\'p miqdorda qaytarish', r.data.error, lang) : bad(G,'ko\'p miqdor',JSON.stringify(r));
+
+  // mijozsiz qaytarish -> xato xabari tilda
+  r = await api('POST','/api/sales',{kind:'return', items:[{product_id:prod,qty:1}],
+    original_sale_id:saleId, payments:[{method:'cash',amount:1000}]});
+  r.status===400 ? checkMsg(G,'validatsiya: mijozsiz qaytarish', r.data.error, lang) : say(`  ---  [${G}] mijozsiz qaytarish: sozlama bo'yicha ruxsat (HTTP ${r.status})`);
+
+  // to'lov yetarli emas
+  r = await api('POST','/api/sales',{kind:'sale', items:[{product_id:prod,qty:1}],
+    payments:[{method:'cash',amount:100}]});
+  r.status===400 ? checkMsg(G,'validatsiya: to\'lov yetarli emas', r.data.error, lang) : bad(G,'to\'lov yetarli emas',JSON.stringify(r));
+  // noma'lum to'lov turi
+  r = await api('POST','/api/sales',{kind:'sale', items:[{product_id:prod,qty:1}],
+    payments:[{method:'oltin',amount:20000}]});
+  r.status===400 ? checkMsg(G,'validatsiya: noma\'lum to\'lov turi', r.data.error, lang) : bad(G,'noma\'lum to\'lov turi',JSON.stringify(r));
+  // qoldiq yetarli emas
+  r = await api('POST','/api/sales',{kind:'sale', items:[{product_id:prod,qty:99999}],
+    payments:[{method:'cash',amount:99999999}]});
+  r.status===400 ? checkMsg(G,'validatsiya: qoldiq yetarli emas', r.data.error, lang) : bad(G,'qoldiq yetarli emas',JSON.stringify(r));
+
+  // ---- pauza (held)
+  r = await api('POST','/api/held',{name:'TEST pauza '+u, payload:{items:[{product_id:prod,qty:1}]}});
+  const hid = r.data && r.data.id;
+  r.status===200 && hid ? ok(G,'pauzaga qo\'yildi','id='+hid) : bad(G,'pauzaga qo\'yildi',JSON.stringify(r));
+  r = await api('GET','/api/held');
+  Array.isArray(r.data) ? ok(G,'pauzalar ro\'yxati', r.data.length+' ta') : bad(G,'pauzalar ro\'yxati',JSON.stringify(r));
+  r = await api('GET','/api/held/'+hid);
+  r.status===200 ? ok(G,'pauzani ochish') : bad(G,'pauzani ochish',JSON.stringify(r));
+  r = await api('DELETE','/api/held/'+hid);
+  r.status===200 ? ok(G,'pauzani o\'chirish') : bad(G,'pauzani o\'chirish',JSON.stringify(r));
+
+  // ---- aksiya
+  r = await api('POST','/api/promotions',{name:'TEST aksiya '+u, kind:'percent', value:10, active:true,
+    start_at:'2026-01-01', end_at:'2026-12-31', stackable:false, priority:5, product_id:prod});
+  if (r.status===200 && r.data.id){ promo=r.data.id; ok(G,'aksiya yaratish (percent)'); } else bad(G,'aksiya yaratish',JSON.stringify(r));
+  r = await api('POST','/api/promotions',{name:'TEST bogo '+u, kind:'bogo', value:1, active:true,
+    start_at:'2026-01-01', end_at:'2026-12-31', min_qty:3, free_qty:1, product_id:prod});
+  r.status===200 ? ok(G,'aksiya yaratish (3+1 bogo)') : bad(G,'aksiya bogo',JSON.stringify(r));
+  r = await api('POST','/api/promotions',{name:'TEST sihrlar', kind:'sihrlar', value:5});
+  r.status===400 ? checkMsg(G,'validatsiya: aksiya turi', r.data.error, lang) : bad(G,'aksiya turi',JSON.stringify(r));
+  r = await api('POST','/api/preview',{items:[{product_id:prod,qty:1}], use_promotions:true});
+  (r.status===200 && r.data.discount_total>0) ? ok(G,'aksiya ta\'siri','chegirma='+r.data.discount_total) : bad(G,'aksiya ta\'siri',JSON.stringify(r));
+
+  // ---- xarid buyurtmasi
+  r = await api('POST','/api/po',{supplier_id:sup, location_id:1,
+    lines:[{product_id:prod, qty:20, cost_price:7500}]});
+  if (r.status===200 && r.data.id){ po=r.data.id; ok(G,'PO yaratish','id='+po); } else bad(G,'PO yaratish',JSON.stringify(r));
+  r = await api('POST','/api/po',{supplier_id:sup, lines:[]});
+  r.status===400 ? checkMsg(G,'validatsiya: PO bo\'sh qatorlar', r.data.error, lang) : bad(G,'PO bo\'sh',JSON.stringify(r));
+  r = await api('POST','/api/po/'+po+'/status',{status:'sent'});
+  r.status===200 ? ok(G,'PO yuborildi') : bad(G,'PO yuborildi',JSON.stringify(r));
+  let lineId = null;
+  r = await api('GET','/api/po/'+po);
+  lineId = ((r.data||{}).lines||[{}])[0].id;
+  r = await api('POST','/api/po/'+po+'/receive',{received:{[String(lineId)]:10}});
+  (r.status===200 && r.data.status) ? ok(G,'PO qisman qabul qilindi','status='+r.data.status) : bad(G,'PO qabul',JSON.stringify(r));
+  r = await api('POST','/api/po/'+po+'/status',{status:'teleport'});
+  r.status===400 ? checkMsg(G,'validatsiya: PO holati', r.data.error, lang) : bad(G,'PO holati',JSON.stringify(r));
+
+  // ---- ko'chirish
+  r = await api('POST','/api/transfers',{from_id:1,to_id:2, lines:[{product_id:prod,qty:5}]});
+  if (r.status===200 && r.data.id){ tr=r.data.id; ok(G,'ko\'chirish yaratish'); } else bad(G,'ko\'chirish yaratish',JSON.stringify(r));
+  r = await api('POST','/api/transfers',{from_id:1,to_id:1, lines:[{product_id:prod,qty:1}]});
+  r.status===400 ? checkMsg(G,'validatsiya: bir xil obyekt', r.data.error, lang) : bad(G,'bir xil obyekt',JSON.stringify(r));
+  r = await api('POST','/api/transfers/'+tr+'/send',{});
+  r.status===200 ? ok(G,'ko\'chirish yuborildi') : bad(G,'ko\'chirish yuborildi',JSON.stringify(r));
+  r = await api('POST','/api/transfers/'+tr+'/receive',{});
+  r.status===200 ? ok(G,'ko\'chirish qabul qilindi') : bad(G,'ko\'chirish qabul',JSON.stringify(r));
+
+  // ---- inventarizatsiya
+  r = await api('POST','/api/counts',{location_id:1});
+  if (r.status===200 && r.data.id){ cnt=r.data.id; ok(G,'inventarizatsiya yaratildi','id='+cnt); } else bad(G,'inventarizatsiya',JSON.stringify(r));
+  r = await api('GET','/api/counts/'+cnt);
+  const lines = (r.data||{}).lines || [];
+  ok(G,'inventarizatsiya qatorlari', lines.length+' ta');
+  const cl = lines.find(x=>x.product_id===prod);
+  if (cl){
+    r = await api('POST','/api/counts',{id:cnt, lines:[{id:cl.id, counted_qty:33}], note:'ops'});
+    r.status===200 ? ok(G,'sanalgan qiymat saqlandi (33)') : bad(G,'sanalgan qiymat',JSON.stringify(r));
+    r = await api('POST','/api/counts/'+cnt+'/post',{});
+    (r.status===200 && 'changed' in r.data) ? ok(G,'qoldiq tuzatildi','changed='+r.data.changed+' farq='+r.data.diff) : bad(G,'qoldiq tuzatish',JSON.stringify(r));
+    r = await api('GET','/api/stock');
+    const row2 = (r.data||[]).find(x=>x.id===prod);
+    (row2 && Math.abs(row2.qty-33)<0.001) ? ok(G,'qoldiq 33 ga teng (inventarizatsiyadan keyin)') : bad(G,'qoldiq 33',JSON.stringify(row2));
+  } else bad(G,'inventarizatsiya qatori','TEST mahsulot qatori topilmadi');
+
+  // ---- xodimlar
+  r = await api('POST','/api/users',{name:'TEST Xodim '+u, login:'tst'+u, role:'cashier',
+    password:'Test12345', pin:'4'+u.slice(0,3), active:true});
+  if (r.status===200 && r.data.id){ user=r.data.id; ok(G,'xodim yaratish'); } else bad(G,'xodim yaratish',JSON.stringify(r));
+  r = await api('POST','/api/users',{name:'Dup', login:'tst'+u, role:'cashier', password:'Test12345'});
+  r.status===400 ? checkMsg(G,'validatsiya: login takror', r.data.error, lang) : bad(G,'login takror',JSON.stringify(r));
+  r = await api('POST','/api/users',{name:'PIN', login:'tstpin'+u, role:'cashier', password:'Test12345', pin:'12'});
+  r.status===400 ? checkMsg(G,'validatsiya: PIN qisqa', r.data.error, lang) : bad(G,'PIN qisqa',JSON.stringify(r));
+  r = await api('POST','/api/users/'+user+'/toggle',{});
+  r.status===200 ? ok(G,'xodim bloklash','active='+(r.data&&r.data.active)) : bad(G,'xodim bloklash',JSON.stringify(r));
+  r = await api('POST','/api/users/'+user+'/toggle',{});
+  r.status===200 ? ok(G,'xodim qayta ochildi') : bad(G,'xodim qayta ochish',JSON.stringify(r));
+
+  // ---- sozlama
+  r = await api('GET','/api/bootstrap');
+  const cr = r.data.settings.cash_round;
+  r = await api('POST','/api/settings',{cash_round: cr});
+  r.status===200 ? ok(G,'sozlama saqlandi','cash_round='+r.data.cash_round) : bad(G,'sozlama',JSON.stringify(r));
+
+  // ---- hisobotlar + eksport + audit
+  for (const rep of ['sales-by-day','sales-by-hour','top-products','by-category','by-payment',
+                     'by-user','by-location','stock','movements','customers-top','kpis']){
+    r = await api('GET','/api/reports/'+rep);
+    r.status===200 ? ok(G,'hisobot: '+rep) : bad(G,'hisobot '+rep, JSON.stringify(r).slice(0,140));
+  }
+  r = await api('GET','/api/reports/noma\'lum');
+  r.status===400 ? ok(G,'validatsiya: noma\'lum hisobot') : bad(G,'noma\'lum hisobot',JSON.stringify(r));
+  const ex = await fetch('/api/export/top-products?from=2026-12-01&to=2026-12-31',{credentials:'same-origin'});
+  ex.ok ? ok(G,'CSV eksport', ex.headers.get('content-type')) : bad(G,'CSV eksport','HTTP '+ex.status);
+  r = await api('GET','/api/dashboard');
+  r.status===200 ? ok(G,'dashboard ma\'lumotlari') : bad(G,'dashboard',JSON.stringify(r).slice(0,140));
+  r = await api('GET','/api/audit');
+  (Array.isArray(r.data) && r.data.length) ? ok(G,'audit jurnali', r.data.length+' yozuv') : bad(G,'audit',JSON.stringify(r).slice(0,140));
+
+  // ---- tozalash
+  const dels = [['/api/promotions/'+promo],['/api/users/'+user],['/api/products/'+prod],['/api/categories/'+cat]];
+  for (const [p] of dels){
+    if (!p || p.endsWith('undefined')) continue;
+    const d = await api('DELETE', p, {});
+    d.status===200 ? ok(G,'tozalash: '+p.split('/')[2]) : say(`  ---  [${G}] tozalash ${p} -> HTTP ${d.status} ${(d.data&&d.data.error)||''}`);
+  }
+}
+
+/* ---------- UI modallar: haqiqiy tugma bosiladi, modal matni tekshiriladi ---------- */
+function openFrame(url){
+  return new Promise((res) => {
+    const f = document.createElement('iframe');
+    f.style.cssText='width:1400px;height:900px;position:fixed;left:-99999px;top:0;border:0';
+    f.src=url; let done=false;
+    const fin=()=>{ if(done)return; done=true; setTimeout(()=>res(f),1200); };
+    f.onload=fin; setTimeout(fin,20000);
+    document.body.appendChild(f);
+  });
+}
+const sleep=(ms)=>new Promise(r=>setTimeout(r,ms));
+
+/* Modal matnini tekshirish: barcha tugunlar t() bilan solishtiriladi,
+   shuningdek toast xabarlari ham (ular ham shu DOM ichida paydo bo'ladi). */
+function modalIssues(w, root){
+  const nodes = [];
+  (function walk(n){ if(n.nodeType===3){ if(n.nodeValue.trim()) nodes.push(n); return; }
+    if (n.nodeName==='SCRIPT'||n.nodeName==='STYLE') return;
+    let c=n.firstChild; while(c){walk(c); c=c.nextSibling;} })(root);
+  const left = [];
+  const dict = (w.I18N && w.I18N.dict) || {};
+  const APOS = '\u02bb\u02bc\u02be\u2018\u2019\u00b4`\u2032';
+  const nz = (s) => { let t = String(s).replace(/\s+/g,' ').trim();
+    for (const ch of APOS) t = t.split(ch).join("'"); return t.toLowerCase(); };
+  for (const n of nodes){
+    const core = n.nodeValue.trim();
+    if (core.length<2) continue;
+    let want; try { want = w.POS_I18N.t(core); } catch(e){ continue; }
+    if (want !== core) { left.push(core.slice(0,45)); continue; }
+    /* Butun matn t() ga tushmasa ham, uning BOSHI lug'at kaliti bo'lishi
+       mumkin: 'Qoldiq harakati: Banan' → kalit 'Qoldiq harakati:'.
+       Shu holat avval o'tkazib yuborilgan (EN/RU'da o'zbekcha qolgan). */
+    if (w.I18N && w.I18N.lang !== 'uz') {
+      /* Prefiks — dinamik sarlavhaning tarjima qilinadigan qismi. Ikki xato
+         klassidan saqlanish kerak:
+           a) katta/kichik harf: lug'at 'login'->'Login', solishtiruv norm bilan;
+           b) MA'LUMOT nomlari: 'Mahsulot yetkazib berish' — bu mahsulot nomi,
+              prefiksi 'Mahsulot' lug'atda bor, lekin bu tarjimasizlik EMAS.
+        Shuning uchun bo'sh joyli prefiks faqat keyingi qism ID/raqam
+        ko'rinishida bo'lganda qabol qilinadi ('Xarid buyurtmasi XAR-2026-...'). */
+      for (let i = Math.min(core.length - 1, 40); i >= 3; i--){
+        const p = core.slice(0, i);
+        const rest = core.slice(i).trim();
+        if (!rest) continue;
+        const colon = /:$/.test(p);
+        if (!colon && !/[\s:]$/.test(p)) continue;
+        /* ID ko'rinishi: SO-2026-000520, XAR-2026-000007, INV-... yoki raqam */
+        if (!colon && !/^(?:[A-Za-zА-Яа-я]{2,6}-[\w-]+|[\d.,\s]+)$/.test(rest)) continue;
+        const tr = dict[nz(p)];
+        if (tr && nz(tr) !== nz(p)) { left.push(core.slice(0,45) + ' (boshi: ' + p + ')'); break; }
+      }
+    }
+  }
+  return {left, count: nodes.length};
+}
+
+async function modalCheck(lang, page, btnSel, label, extraBtn){
+  const G='modal/'+lang;
+  const f = await openFrame(page + (page.includes('?')?'&':'?') + '_t=' + Date.now());
+  const w = f.contentWindow, d = w.document;
+  try {
+    // '@row' — yaratish tugmasi yo'q sahifalar: birinchi jadval qatori bosiladi
+    const sel = btnSel === '@row' ? '#list tbody tr' : btnSel;
+    const b = d.querySelector(sel);
+    if (!b) { bad(G, label, 'tugma topilmadi: ' + sel); f.remove(); return; }
+    b.click();
+    await sleep(1000);
+    if (extraBtn){ const e = d.querySelector(extraBtn); if (e){ e.click(); await sleep(900); } }
+    const m = d.querySelector('.modal-wrap.show .modal') || d.querySelector('.modal-wrap .modal');
+    if (!m) { bad(G, label, 'modal ochildi, lekin DOM\'da topilmadi'); f.remove(); return; }
+    const r = modalIssues(w, m);
+    const title = ((m.querySelector('h3')||{}).textContent||'').trim();
+    const txt = 'sarlavha="' + title.slice(0,42) + '", tugunlar=' + r.count;
+    left_report(G, label, txt, r.left);
+  } catch(e){ bad(G, label, e.message); }
+  f.remove();
+}
+function left_report(G, label, txt, left){
+  left.length ? bad(G, label, txt + ' | TARJIMASIZ: ' + left.slice(0,8).join(' / '))
+              : ok(G, label, txt + ' | tarjima toza');
+}
+
+/* ---------- TOAST: haqiqiy tugma bosiladi, chiqqan xabar matni tekshiriladi ---------- */
+async function toastCheck(lang, page, btnSel, label, needCart){
+  const G='toast/'+lang;
+  const f = await openFrame(page + (page.includes('?')?'&':'?') + '_t=' + Date.now());
+  const w = f.contentWindow, d = w.document;
+  try {
+    if (needCart){
+      // savatchaga mahsulot qo'shamiz (tile bosiladi) — shunda to'lov modali ochiladi
+      const tile = d.querySelector('.ptile');
+      if (tile){ tile.click(); await sleep(900); }
+    }
+    const b = d.querySelector(btnSel);
+    if (!b) { bad(G, label, 'tugma topilmadi: ' + btnSel); f.remove(); return; }
+    b.click();
+    await sleep(1200);
+    const el = d.querySelector('.toasts .toast');
+    if (el){
+      const r = modalIssues(w, el);
+      const txt = 'matn="' + el.textContent.trim().slice(0,50) + '"';
+      r.left.length ? bad(G, label, txt + ' | TARJIMASIZ: ' + r.left.join(' / '))
+                    : ok(G, label, txt);
+    } else {
+      const m = d.querySelector('.modal-wrap.show .modal');
+      if (!m) { bad(G, label, 'toast ham, modal ham chiqmadi'); f.remove(); return; }
+      const r = modalIssues(w, m);
+      const t2 = ((m.querySelector('h3')||{}).textContent||'').trim();
+      const txt = 'modal="' + t2.slice(0,50) + '"';
+      r.left.length ? bad(G, label, txt + ' | TARJIMASIZ: ' + r.left.join(' / '))
+                    : ok(G, label, txt + ' | tarjima toza');
+    }
+  } catch(e){ bad(G, label, e.message); }
+  f.remove();
+}
+
+/* ---------- To'lov modali: terminalda to'liq savdo oynasi (3 til) ---------- */
+async function payModalCheck(lang){
+  const G='pay/'+lang;
+  const f = await openFrame('/terminal?_t=' + Date.now());
+  const w = f.contentWindow, d = w.document;
+  try {
+    for (let i = 0; i < 2; i++){ const t = d.querySelectorAll('.ptile')[i]; if (t) t.click(); await sleep(400); }
+    await sleep(900);
+    d.querySelector('#btn-pay').click();
+    await sleep(1400);
+    const m = d.querySelector('.modal-wrap.show .modal');
+    if (!m) { bad(G, 'To\'lov modali', 'ochilmadi'); f.remove(); return; }
+    const r = modalIssues(w, m);
+    const kbd = [...m.querySelectorAll('.pos-kbd button')].map((b) => b.textContent.trim());
+    const txt = 'tugmalar=' + kbd.length + ' [' + kbd.join(', ').slice(0, 110) + ']';
+    r.left.length ? bad(G, 'To\'lov modali', txt + ' | TARJIMASIZ: ' + r.left.slice(0,8).join(' / '))
+                  : ok(G, 'To\'lov modali', txt + ' | tarjima toza');
+  } catch(e){ bad(G, 'To\'lov modali', e.message); }
+  f.remove();
+}
+
+const ONLY_UI = /(\?|&)ui=1/.test(location.search);   // faqat modal/toast tekshiruvi
+
+(async function main(){
+  if (!ONLY_UI) {
+    for (const lang of ['uz','en','ru']){
+      await setLang(lang);
+      say(`\n================ AMALIYOTLAR / TIL: ${lang} (cookie=${langNow()}) ================`);
+      try { await ops(lang); } catch(e){ bad('ops/'+lang, 'istisno', e.message + ' | ' + (e.stack||'').slice(0,200)); }
+    }
+  }
+  say(`\n================ UI MODALLAR (haqiqiy tugmalar bosiladi) ================`);
+  const cases = [
+    ['/terminal','#btn-custom','Terminal: qo\'lda mahsulot'],
+    ['/terminal','#btn-customer','Terminal: mijoz tanlash'],
+    ['/terminal','#btn-sales','Terminal: bugungi savdolar'],
+    ['/terminal','#btn-return','Terminal: qaytarish uchun savdo topish'],
+    ['/admin/products','#toolbar button','Katalog: mahsulot qo\'shish'],
+    ['/admin/stock','#list tbody tr [data-a]','Qoldiq: harakat'],
+    ['/admin/customers','#toolbar button','Mijozlar: qo\'shish'],
+    ['/admin/users','#toolbar button','Xodimlar: qo\'shish'],
+    ['/admin/promotions','#toolbar button','Aksiyalar: qo\'shish'],
+    ['/admin/orders','#toolbar button','Xarid buyurtmasi: yaratish'],
+    ['/admin/transfers','#toolbar button','Ko\'chirish: yaratish'],
+    ['/admin/counts','#toolbar button','Inventarizatsiya: yaratish'],
+    ['/ombor/receive','@row','Qabul qilish (qator bosildi)'],
+  ];
+  for (const lang of ['en','ru','uz']){
+    await setLang(lang);
+    for (const [p, s, l] of cases) await modalCheck(lang, p, s, l);
+  }
+  say(`\n================ TOAST / DINAMIK XABARLAR ================`);
+  for (const lang of ['en','ru','uz']){
+    await setLang(lang);
+    await toastCheck(lang, '/terminal', '#btn-pay', 'Bo\'sh savatcha bilan to\'lov');
+    await toastCheck(lang, '/terminal', '#btn-shift', 'Smena modali/hisobi', true);
+    await toastCheck(lang, '/admin/products', '#toolbar button', 'Validatsiya: majburiy maydon');
+  }
+  say(`\n================ TO'LOV MODALI (3 til) ================`);
+  for (const lang of ['uz','en','ru']){ await setLang(lang); await payModalCheck(lang); }
+  await setLang('en');
+  document.querySelectorAll('iframe').forEach((i) => i.remove());
+  say(`\n=========== JAMI XATO: ${FAILS} ===========`);
+  const bad = L.filter((s) => s.indexOf('XATO') >= 0);
+  document.title = `OPS-CHECK xatolar: ${FAILS}` + (bad.length ? ' | ' + bad.join(' || ').slice(0, 400) : ' | HAMMASI OK');
+  window.__DONE__ = true;
+})();
+</script></body></html>

@@ -1,0 +1,76 @@
+{% from "_icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{{ _('Kirish') }} — {{ settings.company_name }}</title>
+<link rel="stylesheet" href="{{ asset('css/pos.css') }}">
+</head>
+<body class="login-body">
+  <form class="login-card" method="post" autocomplete="off">
+    <div class="login-top">
+      <div class="lang-switch">
+        {% for code, label in langs.items() %}
+          <a class="lang-btn {% if code == lang %}on{% endif %}" href="/lang/{{ code }}?next=/kirish" title="{{ label }}">{{ lang_short[code] }}</a>
+        {% endfor %}
+      </div>
+      <button type="button" class="btn sm theme-btn" id="btn-theme" title="{{ _('Mavzu') }}">
+        {# Ikkala variant JSON blokka olinadi: SVG matnida `"` belgisi bor,
+           atributga to'g'ridan-to'g'ri qo'ysak HTML buzib yuborardi. #}
+        <span class="ico" data-theme-icons="{{ {'sun': icon('sun'), 'moon': icon('moon')}|tojson }}">{% if theme == 'dark' %}{{ icon('moon') }}{% else %}{{ icon('sun') }}{% endif %}</span>
+      </button>
+    </div>
+    <h1>{{ settings.company_name }}</h1>
+    <p class="sub">{{ _('Savdo terminali — tizimga kirish') }}</p>
+    {% if error %}<div class="login-err">{{ error }}</div>{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="fld"><label>{{ _('Login yoki tabel raqami') }}</label>
+      <input name="login" id="login" autofocus required></div>
+    <div class="fld"><label>{{ _('Parol yoki PIN') }}</label>
+      <input name="password" id="password" type="password" required></div>
+    <button class="btn primary big" style="width:100%;justify-content:center">{{ _('Kirish') }}</button>
+    <div class="login-foot">
+      {{ _('PIN bilan kirish uchun: raqamli login + PIN.') }}<br>
+      {{ _('Demo rejim:') }} <span class="kbd">{{ _("admin / admin123") }}</span>
+    </div>
+  </form>
+  {# EHTIYOT: <script> matnini {{ _("...") }} ichiga O'RAMANG — Jinja bitta
+     {{ }} ichida ikkinchi {{ }} ni bajarмайdi, ichki makroslar (theme|tojson,
+     _('PIN')|tojson) xom holda chiqib, JS butunlay buziladi. Tarjima kerak
+     bo'lsa, ichida alohida {{ _('...') }} qo'yiladi (quyidagidek). #}
+  <script>
+    // Kirish sahifasi — yon paneli yo'q, mavzu va til shu yerda ham ishlaydi
+    (function () {
+      const boot = {{ theme|tojson }};
+      let saved = null;
+      try { saved = localStorage.getItem('pos_theme'); } catch (e) {}
+      const apply = (v) => {
+        document.documentElement.setAttribute('data-theme', v === 'dark' ? 'dark' : 'light');
+        // Ikonka endi SVG (emoji emas): ikki variant JSON blokda saqlanadi.
+        document.querySelectorAll('#btn-theme .ico').forEach((el) => {
+          const svg = el.querySelector('svg');
+          if (!svg || !el.dataset.themeIcons) return;
+          const set = JSON.parse(el.dataset.themeIcons);
+          svg.outerHTML = v === 'dark' ? set.moon : set.sun;
+        });
+      };
+      apply(saved || boot);
+      const btn = document.getElementById('btn-theme');
+      if (btn) btn.onclick = () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        apply(next);
+        try { localStorage.setItem('pos_theme', next); } catch (e) {}
+        document.cookie = 'pos_theme=' + next + ';path=/;max-age=' + 365 * 24 * 3600 + ';samesite=Lax';
+      };
+    })();
+    const L = { pin: {{ _('PIN')|tojson }}, pass: {{ _('Parol')|tojson }} };
+    const f = document.getElementById('login');
+    f.addEventListener('input', () => {
+      const p = document.getElementById('password');
+      p.placeholder = /^\d{4,8}$/.test(f.value.trim()) ? L.pin : L.pass;
+    });
+  </script>
+</body>
+</html>

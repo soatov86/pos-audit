@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const cfg = {
+  url: '/api/customers', mount: 'list', saveUrl: '/api/customers',
+  filters: [{ name: 'search', label: 'Ism, telefon, karta' }],
+  colFilters: {
+    name: { value: '', ph: 'Ism' },
+    phone: { value: '', ph: 'Telefon' },
+    card_number: { value: '', ph: 'Karta' },
+    points: { value: '', type: 'number', ph: '0' },
+    discount_percent: { value: '', type: 'number', ph: '%' },
+    tags: { value: '', ph: 'Teg' },
+    created_at: { value: '', type: 'date', ph: 'Sana' },
+  },
+  createText: `${POS.icon('plus')} Mijoz`,
+  create: [
+    { name: 'name', label: 'F.I.Sh.', required: true, full: true },
+    { name: 'phone', label: 'Telefon' }, { name: 'email', label: 'Email' },
+    { name: 'card_number', label: 'Mijoz kartasi' },
+    { name: 'discount_percent', label: 'Doimiy chegirma %', type: 'number' },
+    { name: 'tags', label: 'Teqlar (vergul bilan)' },
+    { name: 'marketing_ok', label: 'Reklama roziligi', type: 'checkbox' },
+    { name: 'note', label: 'Izoh', type: 'textarea', full: true },
+  ],
+  columns: [
+    { key: 'name', label: 'Ism' },
+    { key: 'phone', label: 'Telefon' },
+    { key: 'card_number', label: 'Karta' },
+    { key: 'points', label: 'Ball', align: 'right' },
+    { key: 'discount_percent', label: 'Chegirma %', align: 'right', render: (r) => POS.num(r.discount_percent) },
+    { key: 'tags', label: 'Teqlar' },
+    { key: 'created_at', label: 'Ro\'yxatdan', render: (r) => (r.created_at || '').slice(0, 10) },
+    { key: 'act', label: '', raw: true, render: () => `<button class="btn sm" data-e title="Tahrirlash">${POS.icon('pencil')}</button> <button class="btn sm" data-p title="Ball">${POS.icon('star')}</button> <button class="btn sm danger" data-d title="O'chirish">${POS.icon('trash')}</button>` },
+  ],
+};
+Panel.crud(cfg).then(() => {
+  document.getElementById('list').addEventListener('click', async (e) => {
+    const tr = e.target.closest('tr'); if (!tr) return;
+    const row = (cfg._visible || cfg.data || [])[parseInt(tr.dataset.i, 10)]; if (!row) return;
+    if (e.target.closest('[data-e]')) return Panel.editForm(cfg, row);
+    if (e.target.closest('[data-d]')) return Panel.remove(cfg, row, row.name);
+    if (e.target.closest('[data-p]')) {
+      const v = await POS.promptNum('Ballarni qo\'shish / yechish (+ / −)', 0, `${row.name}: ${row.points} ball`);
+      if (!v) return;
+      try { const r = await POS.api(`/api/customers/${row.id}/points`, { method: 'POST', body: { points: Math.round(v) } });
+        POS.toast(`Yangi ball: ${r.points}`, 'ok'); cfg.reload(); }
+      catch (err) { POS.toast(POS.esc(err.message), 'err'); }
+      return;
+    }
+    detail(row);
+  });
+});
+
+async function detail(row) {
+  const d = await POS.api('/api/customers/' + row.id);
+  const m = POS.modal({ title: d.name, wide: true });
+  m.body.innerHTML = `<div class="cards">
+      <div class="card"><div class="k">Ballar</div><div class="v">${d.points}</div></div>
+      <div class="card"><div class="k">Chegirma</div><div class="v">${POS.num(d.discount_percent)}%</div></div>
+      <div class="card"><div class="k">Telefon</div><div class="v" style="font-size:16px">${POS.esc(d.phone || '—')}</div></div>
+      <div class="card"><div class="k">Savdolar</div><div class="v">${d.sales.length}</div></div>
+    </div>
+    <div class="tabs mt"><div class="tab on" data-t="s">Savdolar tarixi</div><div class="tab" data-t="l">Ballar harakati</div></div>
+    <div id="t-s" class="scroll-x"></div>
+    <div id="t-l" class="scroll-x" style="display:none"></div>
+    ${d.note ? `<div class="hint mt">Izoh: ${POS.esc(d.note)}</div>` : ''}`;
+  POS.liveTable(m.body.querySelector('#t-s'), [
+    { key: 'number', label: 'Chek' }, { key: 'kind', label: 'Turi', raw: true, render: (r) => Panel.kindTag(r.kind) },
+    { key: 'created_at', label: 'Vaqt', type: 'date', render: (r) => POS.dt(r.created_at) },
+    { key: 'user_name', label: 'Kassir' },
+    { key: 'total', label: 'Summa', align: 'right', render: (r) => POS.money(r.total) }], d.sales);
+  POS.liveTable(m.body.querySelector('#t-l'), [
+    { key: 'created_at', label: 'Vaqt', type: 'date' },
+    { key: 'points', label: 'Ball', align: 'right', render: (r) => (r.points > 0 ? '+' : '') + r.points },
+    { key: 'kind', label: 'Turi' }, { key: 'number', label: 'Chek' }, { key: 'note', label: 'Izoh' }], d.loyalty);
+  m.body.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
+    m.body.querySelectorAll('.tab').forEach((x) => x.classList.remove('on')); t.classList.add('on');
+    m.body.querySelector('#t-s').style.display = t.dataset.t === 's' ? '' : 'none';
+    m.body.querySelector('#t-l').style.display = t.dataset.t === 'l' ? '' : 'none';
+  });
+}
+</script>
+{% endblock %}

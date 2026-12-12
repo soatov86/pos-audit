@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN_EDIT = {{ 'true' if has_perm(user, 'stock.edit') else 'false' }};
+const cfg = {
+  url: '/api/counts', mount: 'list',
+  colFilters: {
+    number: { value: '', ph: 'Raqam' },
+    loc_name: { value: '', ph: 'Obyekt' },
+    lines: { value: '', type: 'number', ph: '0' },
+    status: { value: '', type: 'select', options: [
+      { value: 'open', label: 'Ochiq' }, { value: 'posted', label: 'Yopilgan' }] },
+    user_name: { value: '', ph: 'Xodim' },
+    created_at: { value: '', type: 'date', ph: 'Sana' },
+    note: { value: '', ph: 'Izoh' },
+  },
+  columns: [
+    { key: 'number', label: 'Raqam' },
+    { key: 'loc_name', label: 'Obyekt' },
+    { key: 'lines', label: 'Pozitsiya', align: 'right' },
+    { key: 'status', label: 'Holat', raw: true, render: (r) => Panel.statusTag(r.status) },
+    { key: 'user_name', label: 'Ochiq', render: (r) => POS.esc(r.user_name || '') },
+    { key: 'created_at', label: 'Sana', render: (r) => POS.dt(r.created_at) },
+    { key: 'note', label: 'Izoh' },
+  ],
+  onRow: (r) => openCount(r.id),
+};
+Panel.crud(cfg);
+
+if (CAN_EDIT) {
+  const btn = document.createElement('button');
+  btn.className = 'btn primary';
+  btn.innerHTML = `${POS.icon('plus')} Yangi inventarizatsiya`;
+  btn.onclick = async () => {
+    const v = await POS.formModal({
+      title: 'Yangi inventarizatsiya',
+      fields: [
+        { name: 'location_id', label: 'Obyekt', type: 'select',
+          options: [{% for l in locations %}{ value: {{ l.id }}, label: {{ l.name|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}],
+          default: {{ location_id }} },
+        { name: 'category_id', label: 'Kategoriya (bo\'sh = hammasi)', type: 'select', api: '/api/categories' },
+        { name: 'note', label: 'Izoh', type: 'textarea', full: true },
+      ], submitText: 'Ro\'yxatni yaratish',
+    });
+    if (!v) return;
+    const r = await POS.api('/api/counts', { method: 'POST', body: v });
+    POS.toast('Inventarizatsiya yaratildi', 'ok');
+    cfg.reload();
+    openCount(r.id);
+  };
+  document.getElementById('toolbar').appendChild(btn);
+}
+
+async function openCount(id) {
+  const c = await POS.api('/api/counts/' + id);
+  const editable = CAN_EDIT && c.status !== 'posted';
+  const m = POS.modal({ title: `Inventarizatsiya ${c.number} · ${c.loc_name || ''}`, wide: true });
+  const draw = () => {
+    const diff = c.lines.filter((l) => l.counted_qty !== null && Math.abs(l.diff) > 1e-9);
+    m.body.innerHTML = `
+      <div class="toolbar">
+        <input id="fq" class="grow" placeholder="Qidiruv: nom yoki artikul">
+        <label class="chk"><input type="checkbox" id="only-diff"> faqat farqli</label>
+        <label class="chk"><input type="checkbox" id="only-counted"> faqat sanalgan</label>
+        <span class="hint" id="st"></span>
+      </div>
+      <div class="scroll-x" id="cl"></div>`;
+    const apply = () => {
+      const qv = (m.body.querySelector('#fq').value || '').toLowerCase();
+      const od = m.body.querySelector('#only-diff').checked;
+      const oc = m.body.querySelector('#only-counted').checked;
+      let rows = c.lines.filter((l) => (!qv || l.name.toLowerCase().includes(qv) || (l.sku || '').toLowerCase().includes(qv)));
+      if (od) rows = rows.filter((l) => l.diff !== null && Math.abs(l.diff) > 1e-9);
+      if (oc) rows = rows.filter((l) => l.counted_qty !== null);
+      m.body.querySelector('#st').textContent = `${rows.length} / ${c.lines.length} pozitsiya · farqli ${diff.length}`;
+      m.body.querySelector('#cl').innerHTML = `<table class="grid lines-editor"><thead><tr>
+        <th>Mahsulot</th><th style="width:110px">Tizim</th><th style="width:130px">Sanoq</th>
+        <th style="width:100px">Farq</th><th style="width:130px">Farq (so'm)</th></tr></thead><tbody>
+        ${rows.map((l) => {
+          const i = c.lines.indexOf(l);
+          return `<tr><td>${POS.esc(l.name)}<div class="hint">${POS.esc(l.sku)}</div></td>
+          <td class="mono">${POS.num(l.system_qty)}</td>
+          <td><input data-i="${i}" value="${l.counted_qty === null ? '' : POS.num(l.counted_qty)}" ${editable ? '' : 'readonly'}></td>
+          <td class="mono ${l.diff > 0 ? '' : (l.diff < 0 ? 'low' : '')}" data-d="${i}">${l.diff === null ? '—' : POS.num(l.diff)}</td>
+          <td class="mono ta-r" data-dm="${i}">${l.diff === null ? '—' : POS.money(l.diff * l.cost_price)}</td></tr>`;
+        }).join('')}</tbody></table>`;
+      m.body.querySelectorAll('[data-i]').forEach((inp) => inp.onchange = () => {
+        const i = parseInt(inp.dataset.i, 10);
+        const v = inp.value === '' ? null : POS.parseNum(inp.value);
+        c.lines[i].counted_qty = v;
+        c.lines[i].diff = v === null ? null : Math.round((v - c.lines[i].system_qty) * 1000) / 1000;
+        m.body.querySelector(`[data-d="${i}"]`).textContent = c.lines[i].diff === null ? '—' : POS.num(c.lines[i].diff);
+        m.body.querySelector(`[data-dm="${i}"]`).textContent = c.lines[i].diff === null ? '—' : POS.money(c.lines[i].diff * c.lines[i].cost_price);
+        apply();
+      });
+      m.body.querySelectorAll('[data-i]').forEach((inp) => {
+        inp.onkeydown = (e) => { if (e.key === 'Enter') { inp.blur(); const all = [...m.body.querySelectorAll('[data-i]')]; all[all.indexOf(inp) + 1]?.focus(); } };
+      });
+    };
+    m.body.querySelector('#fq').oninput = POS.debounce(apply, 200);
+    m.body.querySelector('#only-diff').onchange = apply;
+    m.body.querySelector('#only-counted').onchange = apply;
+    apply();
+  };
+  draw();
+  const foot = ['<button class="btn" data-close>Yopish</button>'];
+  if (editable) foot.push(`<button class="btn" id="sv">${POS.icon('save')} Saqlash</button><button class="btn ok" id="ps">${POS.icon('check')} Tasdiqlash (qoldiqni tuzatish)</button>`);
+  m.foot.innerHTML = foot.join('');
+  const collect = () => ({ note: c.note, lines: c.lines.filter((l) => l.counted_qty !== null).map((l) => ({ id: l.id, counted_qty: l.counted_qty })) });
+  if (editable) {
+    m.foot.querySelector('#sv').onclick = async () => {
+      try { await POS.api('/api/counts', { method: 'POST', body: { id: c.id, lines: collect().lines, note: c.note } }); POS.toast('Saqlandi', 'ok'); cfg.reload(); }
+      catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+    };
+    m.foot.querySelector('#ps').onclick = async () => {
+      const n = collect().lines.length;
+      if (!n) { POS.toast('Hech narsa sanalmagan', 'warn'); return; }
+      if (!await POS.confirmDlg(`${n} pozitsiya sanalgan. Qoldiq shu qiymatlarga o'zgartirilsinmi?`)) return;
+      try {
+        await POS.api('/api/counts', { method: 'POST', body: { id: c.id, lines: collect().lines, note: c.note } });
+        const r = await POS.api(`/api/counts/${c.id}/post`, { method: 'POST', body: {} });
+        POS.toast(`${r.changed} pozitsiya tuzatildi (umumiy farq ${POS.num(r.diff)})`, 'ok', 5000);
+        m.close(); cfg.reload();
+      } catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+    };
+  }
+}
+</script>
+{% endblock %}

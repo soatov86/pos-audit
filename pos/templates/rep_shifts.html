@@ -1,0 +1,35 @@
+{% extends "rep_base.html" %}
+{% block extrabox %}
+<div class="panel mt"><div class="pb scroll-x" id="sh"></div></div>
+{% endblock %}
+{% block scripts %}
+{{ super() }}
+<script>
+async function load() {
+  const el = document.getElementById('sh');
+  if (!el) return;
+  const rows = await POS.api('/api/shifts?limit=300');
+  const closed = rows.filter((r) => r.status === 'closed');
+  const diff = closed.reduce((a, r) => a + (r.difference || 0), 0);
+  const box = document.getElementById('summary');
+  if (box) box.innerHTML = `<div class="cards">
+    <div class="card"><div class="k">Smenalar</div><div class="v">${rows.length}</div></div>
+    <div class="card ok"><div class="k">Ochiq</div><div class="v">${rows.filter((r) => r.status === 'open').length}</div></div>
+    <div class="card"><div class="k">Yopilgan</div><div class="v">${closed.length}</div></div>
+    <div class="card ${diff ? 'err' : ''}"><div class="k">Naqd farq yig\'indisi</div><div class="v">${POS.money(diff)}</div></div></div>`;
+  POS.liveTable(el, [
+    { key: 'number', label: 'Raqam' }, { key: 'user_name', label: 'Kassir' }, { key: 'loc_name', label: 'Obyekt' },
+    { key: 'opened_at', label: 'Ochildi', type: 'date', render: (r) => POS.dt(r.opened_at) },
+    { key: 'closed_at', label: 'Yopildi', type: 'date', render: (r) => POS.dt(r.closed_at || '') || '—' },
+    { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) },
+    { key: 'expected_cash', label: 'Kutilgan naqd', align: 'right', render: (r) => POS.money(r.opening_cash) },
+    { key: 'counted_cash', label: 'Sanoq', align: 'right', render: (r) => r.counted_cash === null ? '—' : POS.money(r.counted_cash) },
+    { key: 'difference', label: 'Farq', align: 'right', raw: true, render: (r) => r.difference === null ? '—' : `<span class="${r.difference ? 'low' : ''}">${POS.money(r.difference)}</span>` },
+    { key: 'status', label: 'Holat', raw: true, render: (r) => Panel.statusTag(r.status) },
+  ], rows);
+}
+const box = document.getElementById('presets');
+if (box) box.innerHTML = '<span class="hint">Barcha smenalar (oxirgi 300)</span>';
+load();
+</script>
+{% endblock %}

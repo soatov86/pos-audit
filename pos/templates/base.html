@@ -1,0 +1,194 @@
+{% from "_icons.html" import icon %}
+<!DOCTYPE html>
+<html lang="{{ lang }}" data-theme="{{ theme }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{{ _(title or 'Savdo terminali') }} — {{ settings.company_name }}</title>
+<link rel="stylesheet" href="{{ asset('css/pos.css') }}">
+</head>
+<body class="app-body {% block bodyclass %}{% endblock %}">
+<aside class="side">
+  <div class="brand">
+    <div class="brand-mark">{{ _("POS") }}</div>
+    <div><b>{{ settings.company_name }}</b><span>{{ location.name }}</span></div>
+  </div>
+  <nav class="nav">
+    {% set R = user.role if user else '' %}
+    {% if has_perm(user, 'pos') %}
+      <a href="{{ url_for('pos_terminal') }}" class="nav-item {% if active == 'pos' %}on{% endif %}">{{ icon('cart') }}<span class="nav-txt">{{ _('Savdo terminali') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'reports') or has_perm(user, '*') %}
+      <div class="nav-title">{{ _('Boshqaruv') }}</div>
+      <a href="{{ url_for('admin.page', page='dashboard') }}" class="nav-item {% if active == 'dashboard' %}on{% endif %}">{{ icon('dashboard') }}<span class="nav-txt">{{ _('Boshqaruv paneli') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'products.view') %}
+      <a href="{{ url_for('admin.page', page='products') }}" class="nav-item {% if active == 'products' %}on{% endif %}">{{ icon('tag') }}<span class="nav-txt">{{ _('Mahsulotlar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'stock.view') %}
+      <a href="{{ url_for('admin.page', page='stock') }}" class="nav-item {% if active in ('stock','wh-stock') %}on{% endif %}">{{ icon('box') }}<span class="nav-txt">{{ _('Qoldiq') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'orders.view') %}
+      <a href="{{ url_for('admin.page', page='orders') }}" class="nav-item {% if active in ('orders','wh-orders') %}on{% endif %}">{{ icon('receipt') }}<span class="nav-txt">{{ _('Xarid buyurtmalari') }}</span></a>
+    {% endif %}
+    {# Havola shartlari SAHIFA ruxsatiga (views/admin.py PAGES) aynan mos
+       kelishi shart: aks holda menyu ko'rsatadi, bosilganda 403 chiqardi
+       (masalan sotuvchida `shift.own` bor, lekin `/admin/shifts` `shift.view`
+       talab qiladi). #}
+    {% if has_perm(user, 'orders.edit') %}
+      <a href="{{ url_for('warehouse.panel', page='receive') }}" class="nav-item {% if active == 'wh-receive' %}on{% endif %}">{{ icon('inbox') }}<span class="nav-txt">{{ _('Qabul qilish') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'stock.view') %}
+      <a href="{{ url_for('admin.page', page='counts') }}" class="nav-item {% if active == 'counts' %}on{% endif %}">{{ icon('clipboard') }}<span class="nav-txt">{{ _('Inventarizatsiya') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'transfers') %}
+      <a href="{{ url_for('admin.page', page='transfers') }}" class="nav-item {% if active == 'transfers' %}on{% endif %}">{{ icon('transfer') }}<span class="nav-txt">{{ _('Ko\'chirishlar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'customers') %}
+      <a href="{{ url_for('admin.page', page='customers') }}" class="nav-item {% if active == 'customers' %}on{% endif %}">{{ icon('users') }}<span class="nav-txt">{{ _('Mijozlar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'promotions') %}
+      <a href="{{ url_for('admin.page', page='promotions') }}" class="nav-item {% if active == 'promotions' %}on{% endif %}">{{ icon('target') }}<span class="nav-txt">{{ _('Aksiyalar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'reports') or has_perm(user, '*') %}
+      <div class="nav-title">{{ _('Hisobotlar') }}</div>
+      <a href="{{ url_for('reports.panel', page='sales') }}" class="nav-item {% if active == 'rep-sales' %}on{% endif %}">{{ icon('trend') }}<span class="nav-txt">{{ _('Savdo') }}</span></a>
+      <a href="{{ url_for('reports.panel', page='products') }}" class="nav-item {% if active == 'rep-products' %}on{% endif %}">{{ icon('trophy') }}<span class="nav-txt">{{ _('Mahsulotlar') }}</span></a>
+      <a href="{{ url_for('reports.panel', page='stock') }}" class="nav-item {% if active == 'rep-stock' %}on{% endif %}">{{ icon('archive') }}<span class="nav-txt">{{ _('Ombor') }}</span></a>
+      <a href="{{ url_for('reports.panel', page='staff') }}" class="nav-item {% if active == 'rep-staff' %}on{% endif %}">{{ icon('user') }}<span class="nav-txt">{{ _('Xodimlar') }}</span></a>
+      <a href="{{ url_for('reports.panel', page='shifts') }}" class="nav-item {% if active == 'rep-shifts' %}on{% endif %}">{{ icon('cash') }}<span class="nav-txt">{{ _('Kassa almashuvi') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'shift.view') %}
+      <div class="nav-title">{{ _('Kassa') }}</div>
+      <a href="{{ url_for('admin.page', page='shifts') }}" class="nav-item {% if active == 'shifts' %}on{% endif %}">{{ icon('clock') }}<span class="nav-txt">{{ _('Smenalar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'users.view') %}
+      <div class="nav-title">{{ _('Sozlamalar') }}</div>
+      <a href="{{ url_for('admin.page', page='users') }}" class="nav-item {% if active == 'users' %}on{% endif %}">{{ icon('lock') }}<span class="nav-txt">{{ _('Xodimlar') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'audit.view') %}
+      <a href="{{ url_for('admin.page', page='audit') }}" class="nav-item {% if active == 'audit' %}on{% endif %}">{{ icon('scroll') }}<span class="nav-txt">{{ _('Audit') }}</span></a>
+    {% endif %}
+    {% if has_perm(user, 'settings') %}
+      <a href="{{ url_for('admin.page', page='settings') }}" class="nav-item {% if active == 'settings' %}on{% endif %}">{{ icon('settings') }}<span class="nav-txt">{{ _('Sozlamalar') }}</span></a>
+    {% endif %}
+  </nav>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <h1>{% block pagetitle %}{{ _(title) }}{% endblock %}</h1>
+    <div class="top-actions">
+      <div class="lang-switch" role="group" title="{{ _('Til') }}">
+        {% for code, label in langs.items() %}
+          {# `?next` MAJBURIY: Referer brauzer sozlamasiga qarab yuborilmasligi
+             mumkin edi, shunda til tugmasi joriy sahifaga emas, bosh sahifaga
+             (Dashboard'ga) olib ketardi. #}
+          <a class="lang-btn {% if code == lang %}on{% endif %}"
+             href="/lang/{{ code }}?next={{ (request.full_path if request.query_string else request.path) | urlencode }}"
+             title="{{ label }}">{{ lang_short[code] }}</a>
+        {% endfor %}
+      </div>
+      <button class="btn sm theme-btn" id="btn-theme" title="{{ _('Mavzu') }}"
+              data-light="{{ _('Yorug\'') }}" data-dark="{{ _('Qorong\'u') }}">
+        {# Ikkala variant JSON blokka olinadi: SVG matnida `"` belgisi bor,
+           atributga to'g'ridan-to'g'ri qo'ysak HTML buzilib, ikonka matn
+           sifatida ko'rinib qolardi (tojson to'g'ri qochiradi). #}
+        <span class="ico" data-theme-icons="{{ {'sun': icon('sun'), 'moon': icon('moon')}|tojson }}">{% if theme == 'dark' %}{{ icon('moon') }}{% else %}{{ icon('sun') }}{% endif %}</span>
+      </button>
+      {% if locations|length > 1 %}
+      <form method="get" action="" class="inline-form">
+        <select onchange="location='/location/'+this.value" title="{{ _('Do\'kon') }}">
+          {% for l in locations %}<option value="{{ l.id }}" {% if l.id == location_id %}selected{% endif %}>{{ _(l.name) }}</option>{% endfor %}
+        </select>
+      </form>
+      {% endif %}
+      <span class="pill" id="shift-pill" title="{{ _('Smena holati') }}">…</span>
+      <span class="user-pill"><b>{{ user.name }}</b><em>{{ roles[user.role] }}</em></span>
+      <button class="btn sm logout-btn" data-logout title="{{ _('Chiqish') }}">{{ icon('logout') }}<span>{{ _('Chiqish') }}</span></button>
+    </div>
+  </header>
+  <main class="content">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+<script>
+  window.BOOT = {
+    user: {{ (user and {'id': user.id, 'name': user.name, 'role': user.role, 'login': user.login})|tojson }},
+    settings: {{ settings|tojson }},
+    location_id: {{ location_id }},
+    locations: {{ locations|tojson }},
+    csrf: {{ csrf|tojson }},
+    lang: {{ lang|tojson }},
+    theme: {{ theme|tojson }},
+    money: {{ money|tojson }}
+  };
+  {# JS dinamik quradigan joylari (to'lov tugmalari, kategoriya, pauza) ham
+     xuddi shu SVG to'plamdan oladi. SVG matnida `"` bor — shuning uchun
+     HTML atributiga emas, JSON blokka (|tojson qochiradi). #}
+  window.POS_ICONS = {{ {
+    'cash': icon('cash'), 'card': icon('card'), 'bank': icon('bank'),
+    'star': icon('star'), 'plus': icon('plus'), 'pause': icon('pause'),
+    'wrench': icon('wrench'), 'target': icon('target'), 'receipt': icon('receipt'),
+    'settings': icon('settings'), 'user': icon('user'), 'undo': icon('undo'),
+    'x': icon('x'), 'user-check': icon('user-check'), 'tag': icon('tag'),
+    'trash': icon('trash'), 'printer': icon('printer'), 'pencil': icon('pencil'),
+    'save': icon('save'), 'check': icon('check'), 'download': icon('download'),
+    'upload': icon('upload'), 'send': icon('send'), 'warn': icon('warn'),
+    'arrow-right': icon('arrow-right'), 'thumb': icon('thumb'), 'stop': icon('stop'),
+    'percent': icon('percent'), 'move': icon('move'), 'box': icon('box'),
+    'inbox': icon('inbox'), 'users': icon('users'), 'scroll': icon('scroll'),
+    'sun': icon('sun'), 'moon': icon('moon')
+  }|tojson }};
+</script>
+{# Til keshi alohida kalit bo'lishi uchun til URL'da: aks holda brauzer
+   bitta kesh faylni barcha tillarga qaytaradi (xato til ko'rinadi). #}
+{% if lang != 'uz' %}<script src="/locale/{{ lang }}.js?v={{ i18n_version }}"></script>{% endif %}
+<script src="{{ asset('js/i18n.js') }}"></script>
+<script src="{{ asset('js/app.js') }}"></script>
+<script src="{{ asset('js/panels.js') }}"></script>
+<script>
+  (async function () {
+    const pill = document.getElementById('shift-pill');
+    if (!pill) return;
+    try {
+      const sh = await POS.api('/api/shift/current');
+      if (sh) {
+        pill.className = 'pill ok';
+        pill.innerHTML = `${t('Smena')} <b>${POS.esc(sh.number)}</b> · ${POS.money(sh.revenue)} ${window.BOOT.money}`;
+        pill.onclick = () => location.href = '/admin/shifts';
+      } else {
+        pill.className = 'pill warn';
+        pill.textContent = t('Smena ochilmagan');
+      }
+    } catch (e) { pill.textContent = '—'; }
+  })();
+</script>
+{# Mavzu tugmasi — inline skript bilan ham ulanadi (i18n.js DOMContentLoaded'ga
+   tayanmaydi; brauzer keshi yoki skript xatosi bo'lsa ham ishlaydi). #}
+<script>
+  (function () {
+    const btn = document.getElementById('btn-theme');
+    if (!btn) return;
+    btn.addEventListener('click', function (e) {
+      e.preventDefault();
+      const cur = document.documentElement.getAttribute('data-theme');
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      if (window.BOOT) window.BOOT.theme = next;
+      document.cookie = 'pos_theme=' + next + ';path=/;max-age=' + 365 * 24 * 3600 + ';samesite=Lax';
+      try { localStorage.setItem('pos_theme', next); } catch (err) {}
+      // Ikonkani almashtirish (agar POS_ICONS bo'lsa)
+      const ico = btn.querySelector('.ico');
+      if (ico && window.POS_ICONS) {
+        const svg = ico.querySelector('svg');
+        if (svg) svg.outerHTML = next === 'dark' ? window.POS_ICONS.moon : window.POS_ICONS.sun;
+      }
+    });
+  })();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

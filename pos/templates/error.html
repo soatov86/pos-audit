@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="err-page">
+  <div class="code">{{ code }}</div>
+  <h2>{{ message }}</h2>
+  <p class="mut">
+    {% if code == 403 %}Bu bo'lim uchun sizda ruxsat yo'q. Administratorga murojaat qiling.
+    {% elif code == 404 %}Manzil noto'g'ri yoki sahifa o'chirilgan.
+    {% else %}Muammo davom etsa administratorga xabar bering.{% endif %}
+  </p>
+  <div class="btn-row" style="justify-content:center">
+    <a class="btn" href="javascript:history.back()">{{ icon('undo') }} {{ _("Orqaga") }}</a>
+    <a class="btn primary" href="{{ url_for('home') }}">{{ _("Bosh sahifa") }}</a>
+  </div>
+</div>
+{% endblock %}

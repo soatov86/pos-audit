@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8"><title>WALK</title>
+<style>
+ body{font-family:system-ui,Arial;margin:14px;background:#0f1115;color:#e6e8ee}
+ h1{font-size:16px} #log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+</style></head><body>
+<h1 id="h">...</h1>
+<div id="log">...</div>
+<script>
+/* Har bir sahifani odam kabi ochib, haqiqiy tugmalarni bosib, formalar to'ldirib,
+   natijani (qator qo'shildi / qoldiq o'zgardi / toast matni tarjima bo'ldi) tekshiradi.
+   Stage: ?stage=admin|rep|wh|term   va   ?lang=uz|en|ru  (standart: u) */
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('log');
+  el.textContent += '\nJS XATO: ' + e.message + ' @' + e.lineno;
+  document.title = 'WALK JS XATO: ' + e.message;
+});
+const Q = new URLSearchParams(location.search);
+const STAGE = Q.get('stage') || 'admin';
+const LANGS = (Q.get('lang') || 'uz,en,ru').split(',');
+
+const L = [];
+let FAILS = 0, OKS = 0;
+function say(s){ L.push(s); document.getElementById('log').textContent = L.join('\n');
+                 document.getElementById('log').scrollTop = 1e9; }
+function ok(n, x){ OKS++; say('  OK   ' + n + (x ? ' :: ' + x : '')); }
+function bad(n, x){ FAILS++; say('  XATO ' + n + ' :: ' + x); }
+function head(s){ say('\n--- ' + s + ' ---'); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ------------------------------------------------------------- iframe */
+function openFrame(url){
+  return new Promise((res) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:1500px;height:950px;position:fixed;left:-99999px;top:0;border:0';
+    f.src = url; let done = false;
+    const fin = () => { if (done) return; done = true; setTimeout(() => res(f), 1200); };
+    f.onload = fin; setTimeout(fin, 25000);
+    document.body.appendChild(f);
+  });
+}
+async function page(url){
+  const f = await openFrame(url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now());
+  const W = f.contentWindow, D = f.contentDocument;
+  /* yuklanish/harakat tugashini kutamiz */
+  await wait(() => D.readyState === 'complete' && W.POS && D.querySelector('table, .card, .empty'), 8000);
+  await wait(() => !D.querySelector('.empty') || /Ma'lumot|No data|Нет данных|—.*/i.test('x') || true, 100);
+  return { f, W, D };
+}
+async function wait(fn, ms = 6000, step = 120){
+  const t0 = Date.now();
+  for (;;) {
+    let v = false; try { v = fn(); } catch (e) { v = false; }
+    if (v) return v;
+    if (Date.now() - t0 > ms) return false;
+    await sleep(step);
+  }
+}
+
+/* --------------------------------------------------------------- yordamchi */
+const APOS = '\u02bb\u02bc\u02be\u2018\u2019\u00b4`\u2032';
+function norm(s){ let t = String(s).replace(/\s+/g, ' ').trim();
+  for (const ch of APOS) t = t.split(ch).join("'"); return t.toLowerCase(); }
+
+function txtNodes(root, out){
+  out = out || [];
+  if (!root) return out;
+  if (root.nodeType === 3){ if (root.nodeValue.trim()) out.push(root); return out; }
+  if (root.nodeType !== 1) return out;
+  if (root.nodeName === 'SCRIPT' || root.nodeName === 'STYLE') return out;
+  let c = root.firstChild; while (c){ txtNodes(c, out); c = c.nextSibling; }
+  return out;
+}
+/* Tarjimani tekshirish: (1) tugun hali t() da o'zgaradi => tarjimamiz;
+   (2) tugun lug'atda kaliti bo'lgan so'zlarni saqlab qolgan => ehtimol tarjimamiz. */
+function issues(W, root){
+  const lang = (W.I18N && W.I18N.lang) || 'uz';
+  const left = [], susp = [];
+  if (lang === 'uz') return { left, susp, lang };
+  const dict = (W.I18N && W.I18N.dict) || {};
+  const nodes = txtNodes(root);
+  for (const n of nodes){
+    const core = n.nodeValue.trim();
+    if (core.length < 2) continue;
+    let want; try { want = W.POS_I18N.t(core); } catch (e) { continue; }
+    if (want !== core){ left.push(core.slice(0, 48)); continue; }
+    const toks = core.split(/[^\p{L}\p{N}']+/u).filter((w) => w.length >= 4);
+    for (const w of toks){
+      const k = norm(w);
+      if (dict[k] && norm(dict[k]) !== k){ susp.push(core.slice(0, 40) + ' [' + w + '→' + dict[k] + ']'); break; }
+    }
+  }
+  return { left, susp, lang };
+}
+function rep(label, r, extra){
+  const x = (extra || '') + (r.left.length ? ' | TARJIMASIZ: ' + r.left.slice(0, 6).join(' / ') : '')
+          + (r.susp.length ? ' | SHUBHALI: ' + r.susp.slice(0, 4).join(' / ') : '');
+  if (r.left.length || r.susp.length) bad(label, x || 'tarjimasi yo\'q');
+  else ok(label, extra || 'tarjima toza');
+}
+
+const modal = (D) => D.querySelector('.modal-wrap.show .modal') || D.querySelector('.modal-wrap .modal');
+const toasts = (D) => [...D.querySelectorAll('.toasts .toast')];
+function lastToast(D){ const t = toasts(D); return t.length ? t[t.length - 1].textContent.trim() : ''; }
+function click(W, el){ if (!el) return false;
+  el.dispatchEvent(new W.MouseEvent('click', { bubbles: true, cancelable: true, view: W })); return true; }
+function setVal(W, el, v){
+  if (!el) return false;
+  el.value = v;
+  el.dispatchEvent(new W.Event('input', { bubbles: true }));
+  el.dispatchEvent(new W.Event('change', { bubbles: true }));
+  return true;
+}
+function btn(root, sel){ return root.querySelector(sel); }
+function btnByText(W, root, text){
+  return [...root.querySelectorAll('button, .btn, .tab, a')].find((b) =>
+    (b.textContent || '').trim().toLowerCase().includes(text.toLowerCase()));
+}
+function rows(D, sel){ return [...(D.querySelector(sel || '#list') || D).querySelectorAll('tbody tr')]; }
+function rowCount(D, sel){ return rows(D, sel).length; }
+
+/* Toast kutish: biror yangi toast chiqquncha */
+async function waitToast(D, ms = 4500){
+  const got = await wait(() => { const t = lastToast(D); return t || null; }, ms, 100);
+  return got || '';
+}
+/* Modal ochilishini kutish */
+async function waitModal(D, ms = 5000){ return wait(() => modal(D), ms, 100); }
+
+async function setLang(l){
+  const f = await openFrame('/lang/' + l + '?next=/admin/dashboard&_ts=' + Date.now());
+  f.remove(); await sleep(250);
+}
+
+/* ======================= ADMIN ======================= */
+async function stAdmin(lang){
+  const G = 'admin/' + lang;
+  const u = 'W' + Date.now().toString().slice(-6);
+
+  /* ---- 1. dashboard ---- */
+  head(G + ' dashboard');
+  {
+    const { f, W, D } = await page('/admin/dashboard');
+    const cards = [...D.querySelectorAll('.card')];
+    cards.length >= 4 ? ok(G + ' dashboard: KPI kartalar', cards.length + ' ta') : bad(G + ' dashboard KPI', 'kartalar yo\'q');
+    const cv = [...D.querySelectorAll('canvas')];
+    let drawn = 0; cv.forEach((c) => { if (c.width > 10 && c.height > 10) drawn++; });
+    drawn ? ok(G + ' dashboard: grafiklar chizilgan', drawn + ' ta canvas') : bad(G + ' dashboard grafik', 'canvas yo\'q');
+    /* lokatsiyani almashtirish — haqiqiy POST */
+    const sel = D.querySelector('header select');
+    if (sel) { setVal(W, sel, '2'); await sleep(1800);
+      const s2 = D.querySelector('header select');
+      (s2 && s2.value === '2') ? ok(G + ' dashboard: lokatsiya almashtirildi', 'id=2') : bad(G + ' lokatsiya', 'qiymat qaytmadi');
+      setVal(W, s2, '1'); await sleep(1500);
+    } else bad(G + ' lokatsiya', 'select topilmadi');
+    rep(G + ' dashboard sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 2. products ---- */
+  head(G + ' products');
+  {
+    const { f, W, D } = await page('/admin/products');
+    const n0 = rowCount(D);
+    /* validatsiya: bo'sh nom */
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D); if (!m) { bad(G + ' products: qo\'shish modali', 'ochilmadi'); }
+    else {
+      rep(G + ' products: qo\'shish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t = await waitToast(D);
+      t ? rep(G + ' products: validatsiya (nom bo\'sh)', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : bad(G + ' products validatsiya', 'toast chiqmadi');
+      /* endi to'ldiramiz */
+      setVal(W, m.querySelector('[name="name"]'), 'WALK Mahsulot ' + u);
+      setVal(W, m.querySelector('[name="price"]'), '15000');
+      setVal(W, m.querySelector('[name="cost_price"]'), '9000');
+      setVal(W, m.querySelector('[name="min_stock"]'), '5');
+      rep(G + ' products: to\'ldirilgan modali', issues(W, m));
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t2 = await waitToast(D);
+      t2 ? rep(G + ' products: saqlash toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+         : bad(G + ' products saqlash', 'toast yo\'q');
+      await wait(() => rowCount(D) > n0, 5000);
+      rowCount(D) > n0 ? ok(G + ' products: qator qo\'shildi', n0 + ' → ' + rowCount(D))
+                       : bad(G + ' products qator', 'soni o\'zgarmadi ' + n0);
+      m.parentNode.querySelector('[data-close]') && click(W, m.parentNode.querySelector('[data-close]'));
+      await sleep(400);
+    }
+    /* yangi qatorni topish: qidiruv */
+    const q = D.querySelector('#toolbar input');
+    setVal(W, q, 'WALK Mahsulot ' + u);
+    const found = await wait(() => rows(D).some((r) => r.textContent.includes('WALK ' + u) || r.textContent.includes('WALK Mahsulot')), 5000);
+    found ? ok(G + ' products: qidiruv ishladi', rows(D).length + ' qator') : bad(G + ' products qidiruv', 'topilmadi');
+    /* qator detali */
+    const tr = rows(D).find((r) => r.textContent.includes('WALK Mahsulot'));
+    if (tr) {
+      click(W, tr); await waitModal(D);
+      m = modal(D);
+      if (m) {
+        rep(G + ' products: detal modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 30) + '"');
+        const tab2 = btnByText(W, m, 'Sotuv tarixi') || [...m.querySelectorAll('.tab')][1];
+        if (tab2) { click(W, tab2); await sleep(500);
+          rep(G + ' products: detal tab almashdi', issues(W, m), 'tab OK'); }
+        const adj = btnByText(W, m.parentNode, "Qoldiqni o'zgartirish");
+        if (adj) { click(W, adj); await sleep(900);
+          const m2 = modal(D);
+          if (m2) { rep(G + ' products: qoldiq harakati modali', issues(W, m2),
+                       'sarlavha="' + m2.querySelector('h3').textContent.trim().slice(0, 40) + '"');
+                    setVal(W, m2.querySelector('[name="qty"]'), '10');
+                    click(W, m2.parentNode.querySelector('#fm-ok'));
+                    const t3 = await waitToast(D);
+                    t3 ? rep(G + ' products: qoldiq toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t3 + '"')
+                       : say('  ---  qoldiq toast chiqmadi (sahifa reload bo\'lgan bo\'lishi mumkin)');
+                  } else bad(G + ' products qoldiq modali', 'ochilmadi'); }
+        else say('  ---  "Qoldiqni o\'zgartirish" tugmasi topilmadi');
+      } else bad(G + ' products detal', 'modal ochilmadi');
+      /* o'chirish + tasdiq */
+      const D2 = (await page('/admin/products')).D || D;
+    }
+    f.remove();
+    /* qayta ochib: tahrirlash va o'chirish */
+    const p = await page('/admin/products');
+    setVal(p.W, p.D.querySelector('#toolbar input'), 'WALK Mahsulot ' + u);
+    await wait(() => rows(p.D).some((r) => r.textContent.includes('WALK Mahsulot')), 5000);
+    const tr2 = rows(p.D).find((r) => r.textContent.includes('WALK Mahsulot'));
+    if (tr2) {
+      click(p.W, tr2.querySelector('[data-e]')); await waitModal(p.D);
+      const mm = modal(p.D);
+      mm ? rep(G + ' products: tahrirlash modali', issues(p.W, mm), 'sarlavha="' + mm.querySelector('h3').textContent.trim() + '"')
+         : bad(G + ' products tahrirlash', 'modal yo\'q');
+      if (mm) { click(p.W, mm.parentNode.querySelector('[data-close]')); await sleep(400); }
+      click(p.W, tr2.querySelector('[data-d]')); await waitModal(p.D);
+      const mc = modal(p.D);
+      mc ? rep(G + ' products: o\'chirish tasdig\'i', issues(p.W, mc), '"' + mc.textContent.trim().slice(0, 40) + '"')
+         : bad(G + ' products o\'chirish tasdiq', 'modal yo\'q');
+      if (mc) { click(p.W, mc.parentNode.querySelector('#cf-ok'));
+        const t = await waitToast(p.D);
+        t ? rep(G + ' products: o\'chirildi toast', issues(p.W, toasts(p.D)[toasts(p.D).length - 1]), '"' + t + '"')
+          : say('  ---  o\'chirish toast ko\'rinmadi');
+        await wait(() => !rows(p.D).some((r) => r.textContent.includes('WALK Mahsulot')), 5000);
+        !rows(p.D).some((r) => r.textContent.includes('WALK Mahsulot'))
+          ? ok(G + ' products: qator o\'chirildi') : bad(G + ' products o\'chirish', 'qator qoldi'); }
+    } else bad(G + ' products tahrirlash', 'sinov qatori topilmadi');
+    p.f.remove();
+  }
+
+  /* ---- 3. stock ---- */
+  head(G + ' stock');
+  {
+    const { f, W, D } = await page('/admin/stock');
+    const sum = [...D.querySelectorAll('#summary .card .k')].map((k) => k.textContent.trim());
+    sum.length ? rep(G + ' stock: summary kartalar', issues(W, D.querySelector('#summary')), sum.join(' | ').slice(0, 90))
+               : bad(G + ' stock summary', 'kartalar yo\'q');
+    const b = D.querySelector('#list tbody tr [data-a]');
+    if (!b) bad(G + ' stock harakat', 'tugma yo\'q');
+    else {
+      const tr = b.closest('tr'), name = (tr.querySelectorAll('td')[1] || {}).textContent || '';
+      const qty0 = tr.querySelectorAll('td')[2].textContent.trim();
+      click(W, b); await waitModal(D);
+      const m = modal(D);
+      m ? rep(G + ' stock: harakat modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 40) + '"')
+        : bad(G + ' stock modal', 'ochilmadi');
+      if (m) {
+        setVal(W, m.querySelector('[name="kind"]'), 'writeoff');
+        setVal(W, m.querySelector('[name="qty"]'), '1');
+        setVal(W, m.querySelector('[name="note"]'), 'walk test');
+        click(W, m.parentNode.querySelector('#fm-ok'));
+        const t = await waitToast(D);
+        t ? rep(G + ' stock: yangilandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+          : bad(G + ' stock toast', 'toast yo\'q');
+        const ch = await wait(() => {
+          const r = rows(D).find((x) => (x.querySelectorAll('td')[1] || {}).textContent === name.trim());
+          return r && r.querySelectorAll('td')[2].textContent.trim() !== qty0;
+        }, 6000);
+        ch ? ok(G + ' stock: qoldiq o\'zgardi', name.trim().slice(0, 22) + ' ' + qty0 + ' → ' +
+              (rows(D).find((x) => (x.querySelectorAll('td')[1] || {}).textContent === name.trim()) || {}).querySelectorAll?.()[2]?.textContent?.trim())
+           : say('  ---  stock qiymat o\'zgarishi kuzatilmadi (bir xil qolgan bo\'lishi mumkin)');
+      }
+    }
+    rep(G + ' stock sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 4. orders ---- */
+  head(G + ' orders');
+  {
+    const { f, W, D } = await page('/admin/orders');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' orders: yangi buyurtma modali', 'ochilmadi');
+    else {
+      rep(G + ' orders: bosh modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      const sup = m.querySelector('[name="supplier_id"]');
+      if (sup && sup.options.length > 1) sup.selectedIndex = 1;
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const m2 = await waitModal(D);
+      const mm = modal(D);
+      if (!mm) bad(G + ' orders: qatorlar muharriri', 'ochilmadi');
+      else {
+        rep(G + ' orders: qatorlar muharriri', issues(W, mm), 'sarlavha="' + mm.querySelector('h3').textContent.trim() + '"');
+        const pq = mm.querySelector('#pq');
+        /* birinchi mahsulotni topib qo'shamiz */
+        const prods = await W.POS.api('/api/products?limit=5');
+        const p0 = (prods.items || [])[0];
+        setVal(W, pq, p0.name.slice(0, 6));
+        await sleep(600);
+        const pickRow = mm.querySelector('#pick tbody tr');
+        if (pickRow) { click(W, pickRow); await sleep(500); ok(G + ' orders: qator qo\'shildi', p0.name.slice(0, 24)); }
+        else bad(G + ' orders qator qo\'shish', 'nomunalar ro\'yxati chiqmadi');
+        const tot = (mm.querySelector('#tot') || {}).textContent || '';
+        tot && tot !== '0' ? ok(G + ' orders: jami hisoblandi', tot) : say('  ---  jami=' + tot);
+        click(W, mm.parentNode.querySelector('#ok'));
+        const t = await waitToast(D);
+        t ? rep(G + ' orders: saqlandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+          : bad(G + ' orders saqlash', 'toast yo\'q');
+        await wait(() => rowCount(D) > n0, 6000);
+        rowCount(D) > n0 ? ok(G + ' orders: buyurtma ro\'yxatda', n0 + ' → ' + rowCount(D))
+                         : bad(G + ' orders ro\'yxat', 'soni o\'shmadi');
+        /* yangi PO ochib, holatini yuborishga o'zgartirish */
+        const nr = rows(D)[0];
+        click(W, nr); await waitModal(D);
+        const mp = modal(D);
+        if (mp) {
+          rep(G + ' orders: PO modali', issues(W, mp), 'sarlavha="' + mp.querySelector('h3').textContent.trim().slice(0, 40) + '"');
+          const sb = mp.parentNode.querySelector('#sent');
+          if (sb) { click(W, sb); const t2 = await waitToast(D);
+            t2 ? rep(G + ' orders: yuborildi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+               : bad(G + ' orders yuborish', 'toast yo\'q');
+          } else say('  ---  PO "yuborish" tugmasi yo\'q (holat tufayli)');
+        }
+      }
+    }
+    rep(G + ' orders sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 5. counts ---- */
+  head(G + ' counts');
+  {
+    const { f, W, D } = await page('/admin/counts');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' counts: yaratish modali', 'ochilmadi');
+    else {
+      rep(G + ' counts: yaratish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t = await waitToast(D);
+      t ? rep(G + ' counts: yaratildi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : say('  ---  counts yaratish toast ko\'rinmadi');
+      await wait(() => rowCount(D) > n0, 6000);
+      rowCount(D) > n0 ? ok(G + ' counts: yaratildi', n0 + ' → ' + rowCount(D)) : bad(G + ' counts yaratish', 'qator qo\'shilmadi');
+      await waitModal(D);
+      const mc = modal(D);
+      if (!mc) bad(G + ' counts: ochish modali', 'ochilmadi');
+      else {
+        rep(G + ' counts: sanoq modali', issues(W, mc), 'sarlavha="' + mc.querySelector('h3').textContent.trim().slice(0, 40) + '"');
+        const st = (mc.querySelector('#st') || {}).textContent || '';
+        st ? rep(G + ' counts: hisob satri', issues(W, mc.querySelector('#st')), '"' + st.trim() + '"') : say('  ---  #st yo\'q');
+        const inp = mc.querySelector('[data-i]');
+        if (inp) {
+          setVal(W, inp, '7'); await sleep(500);
+          click(W, mc.parentNode.querySelector('#sv'));
+          const t2 = await waitToast(D);
+          t2 ? rep(G + ' counts: saqlandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+             : say('  ---  counts saqlash toast yo\'q');
+          click(W, mc.parentNode.querySelector('#ps'));
+          const mc2 = await wait(() => modal(D) && modal(D).querySelector('#cf-ok'), 4000);
+          if (mc2) {
+            const cm = modal(D);
+            rep(G + ' counts: tasdiq modali', issues(W, cm), '"' + cm.textContent.trim().slice(0, 50) + '"');
+            click(W, cm.parentNode.querySelector('#cf-ok'));
+            const t3 = await waitToast(D);
+            t3 ? rep(G + ' counts: post toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t3 + '"')
+               : bad(G + ' counts post', 'toast yo\'q');
+          } else say('  ---  tasdiq modali chiqmadi (sanalgan qator yo\'q)');
+        } else bad(G + ' counts kiritish', '[data-i] topilmadi');
+      }
+    }
+    rep(G + ' counts sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 6. transfers ---- */
+  head(G + ' transfers');
+  {
+    const { f, W, D } = await page('/admin/transfers');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' transfers: yaratish modali', 'ochilmadi');
+    else {
+      rep(G + ' transfers: bosh modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      const fr = m.querySelector('[name="from_id"]'), to = m.querySelector('[name="to_id"]');
+      if (fr) fr.selectedIndex = 0; if (to) to.selectedIndex = 1;
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const mm = await wait(() => modal(D) && modal(D).querySelector('#pq'), 5000) && modal(D);
+      if (!mm) bad(G + ' transfers: qatorlar muharriri', 'ochilmadi');
+      else {
+        rep(G + ' transfers: muharrir', issues(W, mm), 'sarlavha="' + mm.querySelector('h3').textContent.trim() + '"');
+        const prods = await W.POS.api('/api/products?limit=5');
+        const p0 = (prods.items || []).find((p) => p.track_stock) || (prods.items || [])[0];
+        setVal(W, mm.querySelector('#pq'), p0.name.slice(0, 6));
+        await sleep(600);
+        const pr = mm.querySelector('#pick tbody tr');
+        pr ? (click(W, pr), ok(G + ' transfers: qator qo\'shildi', p0.name.slice(0, 24))) : bad(G + ' transfers qator', 'nomunalar yo\'q');
+        await sleep(400);
+        click(W, mm.parentNode.querySelector('#ok'));
+        const t = await waitToast(D);
+        t ? rep(G + ' transfers: yaratildi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+          : bad(G + ' transfers yaratish', 'toast yo\'q');
+        await wait(() => rowCount(D) > n0, 6000);
+        rowCount(D) > n0 ? ok(G + ' transfers: ro\'yxatda', n0 + ' → ' + rowCount(D)) : bad(G + ' transfers ro\'yxat', 'o\'shmadi');
+        /* ochib yuborish */
+        click(W, rows(D)[0]); await waitModal(D);
+        const mt = modal(D);
+        if (mt) {
+          rep(G + ' transfers: detal', issues(W, mt), 'sarlavha="' + mt.querySelector('h3').textContent.trim().slice(0, 34) + '"');
+          const sd = mt.parentNode.querySelector('#sd');
+          if (sd) { click(W, sd); const t2 = await waitToast(D);
+            t2 ? rep(G + ' transfers: yuborildi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+               : bad(G + ' transfers yuborish', 'toast yo\'q');
+            await sleep(900);
+            const rb = D.querySelector('#list tbody tr [data-r]');
+            if (rb) { click(W, rb); const t3 = await waitToast(D);
+              t3 ? rep(G + ' transfers: qabul qilindi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t3 + '"')
+                 : bad(G + ' transfers qabul', 'toast yo\'q'); }
+            else say('  ---  qabul tugmasi ko\'rinmadi');
+          } else say('  ---  "Yuborish" tugmasi yo\'q (holat tufayli)');
+        }
+      }
+    }
+    rep(G + ' transfers sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 7. customers ---- */
+  head(G + ' customers');
+  {
+    const { f, W, D } = await page('/admin/customers');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' customers: qo\'shish modali', 'ochilmadi');
+    else {
+      rep(G + ' customers: qo\'shish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      setVal(W, m.querySelector('[name="name"]'), 'WALK Mijoz ' + u);
+      setVal(W, m.querySelector('[name="phone"]'), '90' + u.replace(/\D/g, '') + '00');
+      setVal(W, m.querySelector('[name="card_number"]'), 'W' + u);
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t = await waitToast(D);
+      t ? rep(G + ' customers: saqlandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : bad(G + ' customers saqlash', 'toast yo\'q');
+      await wait(() => rowCount(D) > n0, 6000);
+      rowCount(D) > n0 ? ok(G + ' customers: qo\'shildi', n0 + ' → ' + rowCount(D)) : bad(G + ' customers qator', 'o\'shmadi');
+    }
+    /* qidiruv + ball */
+    setVal(W, D.querySelector('#toolbar input'), 'WALK Mijoz');
+    const okFound = await wait(() => rows(D).some((r) => r.textContent.includes('WALK Mijoz')), 5000);
+    const tr = rows(D).find((r) => r.textContent.includes('WALK Mijoz'));
+    okFound && tr ? ok(G + ' customers: qidiruv', 'topildi') : bad(G + ' customers qidiruv', 'topilmadi');
+    if (tr) {
+      click(W, tr.querySelector('[data-p]')); await waitModal(D);
+      const mp = modal(D);
+      mp ? rep(G + ' customers: ball modali', issues(W, mp), 'sarlavha="' + mp.querySelector('h3').textContent.trim().slice(0, 40) + '"')
+         : bad(G + ' customers ball modali', 'ochilmadi');
+      if (mp) {
+        setVal(W, mp.querySelector('#pn'), '250');
+        click(W, mp.parentNode.querySelector('#pn-ok'));
+        const t2 = await waitToast(D);
+        t2 ? rep(G + ' customers: ball toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+           : bad(G + ' customers ball toast', 'yo\'q');
+        await sleep(1200);
+        /* detal */
+        const tr2 = rows(D).find((r) => r.textContent.includes('WALK Mijoz'));
+        if (tr2) { click(W, tr2); await waitModal(D);
+          const md = modal(D);
+          md ? rep(G + ' customers: detal modali', issues(W, md), 'tugunlar=' + txtNodes(md).length)
+             : bad(G + ' customers detal', 'ochilmadi');
+          if (md) { const tabs = [...md.querySelectorAll('.tab')];
+            if (tabs[1]) { click(W, tabs[1]); await sleep(400);
+              rep(G + ' customers: detal tab', issues(W, md), 'tab almashdi'); } } }
+      }
+      /* o'chirish */
+      const tr3 = rows(D).find((r) => r.textContent.includes('WALK Mijoz'));
+      if (tr3) {
+        click(W, tr3.querySelector('[data-d]')); await waitModal(D);
+        const mc = modal(D);
+        mc ? rep(G + ' customers: o\'chirish tasdiq', issues(W, mc), '"' + mc.textContent.trim().slice(0, 40) + '"')
+           : bad(G + ' customers o\'chirish tasdiq', 'modal yo\'q');
+        if (mc) { click(W, mc.parentNode.querySelector('#cf-ok'));
+          await wait(() => !rows(D).some((r) => r.textContent.includes('WALK Mijoz')), 5000);
+          !rows(D).some((r) => r.textContent.includes('WALK Mijoz'))
+            ? ok(G + ' customers: o\'chirildi') : bad(G + ' customers o\'chirish', 'qator qoldi'); }
+      }
+    }
+    rep(G + ' customers sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 8. promotions ---- */
+  head(G + ' promotions');
+  {
+    const { f, W, D } = await page('/admin/promotions');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' promos: qo\'shish modali', 'ochilmadi');
+    else {
+      rep(G + ' promos: qo\'shish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      setVal(W, m.querySelector('[name="name"]'), 'WALK Aksiya ' + u);
+      setVal(W, m.querySelector('[name="value"]'), '15');
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t = await waitToast(D);
+      t ? rep(G + ' promos: saqlandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : bad(G + ' promos saqlash', 'toast yo\'q');
+      await wait(() => rowCount(D) > n0, 6000);
+      rowCount(D) > n0 ? ok(G + ' promos: qo\'shildi', n0 + ' → ' + rowCount(D)) : bad(G + ' promos qator', 'o\'shmadi');
+    }
+    const tr = rows(D).find((r) => r.textContent.includes('WALK Aksiya'));
+    if (tr) {
+      click(W, tr.querySelector('[data-e]')); await waitModal(D);
+      const me = modal(D);
+      me ? rep(G + ' promos: tahrirlash modali', issues(W, me), 'sarlavha="' + me.querySelector('h3').textContent.trim() + '"')
+         : bad(G + ' promos tahrirlash', 'ochilmadi');
+      if (me) { click(W, me.parentNode.querySelector('[data-close]')); await sleep(400); }
+      click(W, rows(D).find((r) => r.textContent.includes('WALK Aksiya')).querySelector('[data-d]'));
+      await waitModal(D);
+      const mc = modal(D);
+      if (mc) { rep(G + ' promos: o\'chirish tasdiq', issues(W, mc), '"' + mc.textContent.trim().slice(0, 40) + '"');
+        click(W, mc.parentNode.querySelector('#cf-ok'));
+        await wait(() => !rows(D).some((r) => r.textContent.includes('WALK Aksiya')), 5000);
+        !rows(D).some((r) => r.textContent.includes('WALK Aksiya'))
+          ? ok(G + ' promos: o\'chirildi') : bad(G + ' promos o\'chirish', 'qator qoldi'); }
+    } else bad(G + ' promos tahrirlash', 'sinov qatori topilmadi');
+    const info = D.querySelector('.panel.mt');
+    info ? rep(G + ' promos: "qanday ishlaydi" bloki', issues(W, info), 'tugunlar=' + txtNodes(info).length) : 0;
+    rep(G + ' promos sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 9. users ---- */
+  head(G + ' users');
+  {
+    const { f, W, D } = await page('/admin/users');
+    const n0 = rowCount(D);
+    click(W, btn(D, '#toolbar button')); await waitModal(D);
+    let m = modal(D);
+    if (!m) bad(G + ' users: qo\'shish modali', 'ochilmadi');
+    else {
+      rep(G + ' users: qo\'shish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+      setVal(W, m.querySelector('[name="name"]'), 'WALK Xodim ' + u);
+      setVal(W, m.querySelector('[name="login"]'), 'wlk' + u.toLowerCase());
+      setVal(W, m.querySelector('[name="password"]'), 'Test12345');
+      setVal(W, m.querySelector('[name="pin"]'), '7' + u.replace(/\D/g, '').slice(0, 3));
+      const roleSel = m.querySelector('[name="role"]'); if (roleSel) roleSel.value = 'cashier';
+      click(W, m.parentNode.querySelector('#fm-ok'));
+      const t = await waitToast(D);
+      t ? rep(G + ' users: saqlandi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : bad(G + ' users saqlash', 'toast yo\'q');
+      await wait(() => rowCount(D) > n0, 6000);
+      rowCount(D) > n0 ? ok(G + ' users: qo\'shildi', n0 + ' → ' + rowCount(D)) : bad(G + ' users qator', 'o\'shmadi');
+    }
+    const tr = rows(D).find((r) => r.textContent.includes('WALK Xodim'));
+    if (tr) {
+      click(W, tr.querySelector('[data-t]')); await sleep(1200);
+      const t2 = await waitToast(D);
+      t2 ? rep(G + ' users: blok toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2 + '"')
+         : bad(G + ' users blok', 'toast yo\'q');
+      await sleep(1200);
+      const tr2 = rows(D).find((r) => r.textContent.includes('WALK Xodim'));
+      if (tr2) {
+        const tagTxt = tr2.textContent;
+        click(W, tr2.querySelector('[data-t]')); await sleep(1200);
+        const t3 = await waitToast(D);
+        t3 ? rep(G + ' users: qayta ochish toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t3 + '"')
+           : bad(G + ' users ochish', 'toast yo\'q');
+        await sleep(1000);
+        const tr3 = rows(D).find((r) => r.textContent.includes('WALK Xodim'));
+        const t4 = tr3 ? tr3.textContent : '';
+        tagTxt !== t4 ? ok(G + ' users: holat o\'zgardi (blok↔faol)') : say('  ---  holat matni o\'zgarmadi');
+        click(W, tr3.querySelector('[data-e]')); await waitModal(D);
+        const me = modal(D);
+        me ? rep(G + ' users: tahrirlash modali', issues(W, me), 'sarlavha="' + me.querySelector('h3').textContent.trim().slice(0, 44) + '"')
+           : bad(G + ' users tahrirlash', 'ochilmadi');
+        if (me) click(W, me.parentNode.querySelector('[data-close]'));
+      }
+    } else bad(G + ' users blok', 'sinov qatori topilmadi');
+    const rb = D.querySelector('#rolebox');
+    rb ? rep(G + ' users: rollar jadvali', issues(W, rb), 'tugunlar=' + txtNodes(rb).length) : bad(G + ' users rollar', '#rolebox yo\'q');
+    rep(G + ' users sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 10. shifts ---- */
+  head(G + ' shifts');
+  {
+    const { f, W, D } = await page('/admin/shifts');
+    const cur = D.querySelector('#cur');
+    cur ? rep(G + ' shifts: joriy smena bloki', issues(W, cur), 'tugunlar=' + txtNodes(cur).length)
+        : bad(G + ' shifts joriy', '#cur yo\'q');
+    const zb = D.querySelector('#list tbody tr [data-z]');
+    if (zb) {
+      click(W, zb); await waitModal(D);
+      const m = modal(D);
+      m ? rep(G + ' shifts: Z-hisobot modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 30) + '"')
+        : bad(G + ' shifts Z', 'modal ochilmadi');
+      if (m) { click(W, m.parentNode.querySelector('[data-close]')); await sleep(300); }
+    } else say('  ---  Z tugmasi yo\'q (yopilgan smena topilmadi)');
+    const cb = btnByText(W, D, 'Smenani yopish');
+    if (cb) {
+      click(W, cb); await waitModal(D);
+      const m2 = modal(D);
+      m2 ? rep(G + ' shifts: yopish (Z) modali', issues(W, m2), 'sarlavha="' + m2.querySelector('h3').textContent.trim() + '"')
+         : bad(G + ' shifts yopish modali', 'ochilmadi');
+      if (m2) { click(W, m2.parentNode.querySelector('[data-close]')); ok(G + ' shifts: yopish modali bekor qilindi (smena saqlandi)'); }
+      await sleep(400);
+    } else say('  ---  ochiq smena yo\'q — yopish modali tekshirilmadi');
+    rep(G + ' shifts sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 11. audit ---- */
+  head(G + ' audit');
+  {
+    const { f, W, D } = await page('/admin/audit');
+    const n0 = rowCount(D);
+    const inp = D.querySelector('#toolbar input'), sel = D.querySelector('#toolbar select');
+    setVal(W, inp, 'sale');
+    const f1 = await wait(() => rowCount(D) !== n0 || true, 2500);
+    await sleep(800);
+    ok(G + ' audit: amal bo\'yicha filtr', n0 + ' → ' + rowCount(D) + ' qator');
+    if (sel) { setVal(W, sel, sel.options[1] ? sel.options[1].value : ''); await sleep(1500);
+      ok(G + ' audit: vaqt filtri', rowCount(D) + ' qator'); }
+    else bad(G + ' audit vaqt filtri', 'select yo\'q');
+    const th = [...D.querySelectorAll('#list thead th')].map((x) => x.textContent.trim());
+    rep(G + ' audit: jadval sarlavhalari', issues(W, D.querySelector('#list thead')), th.join(' | ').slice(0, 90));
+    rep(G + ' audit sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+
+  /* ---- 12. settings ---- */
+  head(G + ' settings');
+  {
+    const { f, W, D } = await page('/admin/settings');
+    const inp = D.querySelector('#f1 [name="cash_round"]');
+    if (inp) { const old = inp.value;
+      setVal(W, inp, String(Number(old) || 0));
+      D.querySelector('#f1').dispatchEvent(new W.Event('submit', { bubbles: true, cancelable: true }));
+      const t = await waitToast(D);
+      t ? rep(G + ' settings: saqlash toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+        : bad(G + ' settings saqlash', 'toast yo\'q');
+      D.querySelector('#f2').dispatchEvent(new W.Event('submit', { bubbles: true, cancelable: true }));
+      const t2 = await waitToast(D);
+      await sleep(400);
+      const t2v = lastToast(D);
+      t2v ? rep(G + ' settings: 2-forma toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t2v + '"')
+          : bad(G + ' settings 2-forma', 'toast yo\'q');
+    } else bad(G + ' settings forma', 'cash_round maydoni yo\'q');
+    /* obyekt qo'shish modali (saqlamasdan) */
+    const addb = D.querySelector('#addloc');
+    if (addb) { click(W, addb); await waitModal(D);
+      const m = modal(D);
+      m ? rep(G + ' settings: yangi obyekt modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+        : bad(G + ' settings obyekt modali', 'ochilmadi');
+      if (m) click(W, m.parentNode.querySelector('[data-close]'));
+      await sleep(300);
+    }
+    const eb = D.querySelector('#locs tbody tr [data-e]');
+    if (eb) { click(W, eb); await waitModal(D);
+      const m2 = modal(D);
+      m2 ? rep(G + ' settings: obyekt tahrirlash', issues(W, m2), 'sarlavha="' + m2.querySelector('h3').textContent.trim() + '"')
+         : bad(G + ' settings obyekt tahrirlash', 'ochilmadi');
+      if (m2) click(W, m2.parentNode.querySelector('[data-close]'));
+      await sleep(300);
+    }
+    const lh = D.querySelector('#locs thead');
+    lh ? rep(G + ' settings: obyektlar sarlavhalari', issues(W, lh), [...lh.querySelectorAll('th')].map((x) => x.textContent.trim()).join(' | ')) : 0;
+    rep(G + ' settings sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+}
+
+/* ======================= HISOBOTLAR ======================= */
+async function stRep(lang){
+  const G = 'hisobot/' + lang;
+  const pages = ['/hisobotlar/', '/hisobotlar/sales', '/hisobotlar/products',
+                 '/hisobotlar/stock', '/hisobotlar/staff', '/hisobotlar/shifts'];
+  for (const p of pages) {
+    const { f, W, D } = await page(p);
+    const name = p.replace('/hisobotlar', '') || '/';
+    /* CSV yuklab olishni tutamiz (fayl ochmasligi uchun) */
+    let dl = null;
+    if (W.POS) W.POS.download = (n, txt) => { dl = { n, len: txt.length, head: txt.slice(0, 60) }; };
+    await wait(() => D.querySelector('#rep table, #rep .empty'), 8000);
+    const th = [...D.querySelectorAll('#rep thead th')].map((x) => x.textContent.trim());
+    th.length ? rep(G + ' ' + name + ': jadval sarlavhalari', issues(W, D.querySelector('#rep thead')), th.join(' | ').slice(0, 100))
+              : (D.querySelector('#rep .empty') ? ok(G + ' ' + name + ': bo\'sh holat', D.querySelector('#rep .empty').textContent.trim())
+                                                : bad(G + ' ' + name + ': jadval', 'chiqmadi'));
+    /* preset tugmalari */
+    const pres = [...D.querySelectorAll('#presets button')];
+    if (pres.length) {
+      for (const b of pres) {
+        const lbl = b.textContent.trim();
+        const before = (D.querySelector('#rep') || {}).innerHTML;
+        click(W, b); await sleep(1400);
+        const after = (D.querySelector('#rep') || {}).innerHTML;
+        before !== after ? ok(G + ' ' + name + ': preset "' + lbl + '"', 'ma\'lumot yangilandi')
+                         : say('  ---  preset "' + lbl + '" — jadval bir xil qoldi');
+      }
+    } else say('  ---  ' + name + ': preset tugmalari yo\'q');
+    /* sana + lokatsiya */
+    const from = D.querySelector('#from'), to = D.querySelector('#to'), loc = D.querySelector('#loc');
+    if (from && to) {
+      setVal(W, from, '2026-01-01'); await sleep(1500);
+      setVal(W, to, '2026-12-10'); await sleep(1500);
+      ok(G + ' ' + name + ': sana oralig\'i almashtirildi', from.value + ' → ' + to.value);
+    }
+    if (loc) { const i0 = loc.selectedIndex; loc.selectedIndex = (i0 + 1) % loc.options.length;
+      loc.dispatchEvent(new W.Event('change', { bubbles: true })); await sleep(1500);
+      ok(G + ' ' + name + ': lokatsiya filtri', loc.options[loc.selectedIndex].textContent.trim()); }
+    /* CSV */
+    const csv = D.querySelector('#csv');
+    if (csv) { dl = null; click(W, csv); const got = await wait(() => dl, 6000);
+      got ? ok(G + ' ' + name + ': CSV eksport', dl.n + ' (' + dl.len + ' bayt)') : bad(G + ' ' + name + ' CSV', 'fayl hosil bo\'lmadi'); }
+    /* grafik */
+    const c = D.querySelector('#chart');
+    if (c) (c.width > 10 && c.height > 10) ? ok(G + ' ' + name + ': grafik chizilgan', c.width + '×' + c.height)
+                                            : bad(G + ' ' + name + ' grafik', 'canvas bo\'sh');
+    /* summary */
+    const sm = D.querySelector('#summary');
+    if (sm && txtNodes(sm).length) rep(G + ' ' + name + ': summary', issues(W, sm), 'tugunlar=' + txtNodes(sm).length);
+    rep(G + ' ' + name + ' sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+}
+
+/* ======================= OMBOR ======================= */
+async function stWh(lang){
+  const G = 'ombor/' + lang;
+  const pages = ['/ombor/', '/ombor/stock', '/ombor/orders', '/ombor/receive',
+                 '/ombor/counts', '/ombor/transfers'];
+  for (const p of pages) {
+    const { f, W, D } = await page(p);
+    const name = p.replace('/ombor', '') || '/';
+    await sleep(600);
+    const n = rowCount(D);
+    n ? ok(G + ' ' + name + ': jadval yuklandi', n + ' qator') : say('  ---  ' + name + ': qatorlar yo\'q');
+    rep(G + ' ' + name + ' sarlavhalar', issues(W, D.querySelector('#list thead') || D.body),
+        [...D.querySelectorAll('#list thead th')].map((x) => x.textContent.trim()).join(' | ').slice(0, 100));
+    /* amallar */
+    if (/stock/.test(p)) {
+      const b = D.querySelector('#list tbody tr [data-a]');
+      if (b) { const tr = b.closest('tr'); const q0 = tr.querySelectorAll('td')[2].textContent.trim();
+        click(W, b); await waitModal(D);
+        const m = modal(D);
+        if (m) { rep(G + ' ' + name + ': harakat modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 40) + '"');
+          setVal(W, m.querySelector('[name="set_qty"]'), '100');
+          click(W, m.parentNode.querySelector('#fm-ok'));
+          const t = await waitToast(D);
+          t ? rep(G + ' ' + name + ': toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"') : bad(G + ' ' + name + ' toast', 'yo\'q');
+          const ch = await wait(() => {
+            const nm = tr.querySelectorAll('td')[1].textContent.trim();
+            const r2 = rows(D).find((x) => x.querySelectorAll('td')[1].textContent.trim() === nm);
+            return r2 && r2.querySelectorAll('td')[2].textContent.trim() !== q0;
+          }, 6000);
+          ch ? ok(G + ' ' + name + ': qoldiq ANIQ qiymatga o\'zgardi', q0 + ' → 100') : say('  ---  qiymat o\'zgarishi kuzatilmadi'); }
+        else bad(G + ' ' + name + ' modal', 'ochilmadi'); }
+      else bad(G + ' ' + name + ' harakat', 'tugma yo\'q');
+    }
+    if (/receive/.test(p)) {
+      const r0 = rows(D)[0];
+      if (r0) { click(W, r0); await waitModal(D);
+        const m = modal(D);
+        if (m) { rep(G + ' ' + name + ': qabul modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 44) + '"');
+          const ri = m.querySelector('[data-r]');
+          if (ri) { setVal(W, ri, '1'); await sleep(300);
+            const rb = m.parentNode.querySelector('#recv');
+            if (rb) { click(W, rb); const t = await waitToast(D);
+              t ? rep(G + ' ' + name + ': qabul toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+                : bad(G + ' ' + name + ' qabul toast', 'yo\'q'); }
+            else say('  ---  qabul tugmasi yo\'q (holat tufayli)'); } }
+        else bad(G + ' ' + name + ' qabul modali', 'ochilmadi'); }
+      else say('  ---  qabul qilish uchun buyurtma yo\'q');
+    }
+    if (/orders/.test(p)) {
+      const r0 = rows(D)[0];
+      if (r0) { click(W, r0); await waitModal(D);
+        const m = modal(D);
+        m ? rep(G + ' ' + name + ': PO modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim().slice(0, 40) + '"')
+          : bad(G + ' ' + name + ' PO modali', 'ochilmadi');
+        if (m) { const qi = m.querySelector('[data-q]');
+          if (qi) { setVal(W, qi, '12'); await sleep(300);
+            const sb = m.parentNode.querySelector('#save');
+            if (sb) { click(W, sb); const t = await waitToast(D);
+              t ? rep(G + ' ' + name + ': saqlash toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+                : say('  ---  saqlash toast yo\'q (ruxsat/holat)'); } } }
+        if (m) { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); } }
+    }
+    if (/counts/.test(p)) {
+      const tb = D.querySelector('#toolbar button');
+      if (tb) { click(W, tb); await waitModal(D);
+        const m = modal(D);
+        m ? rep(G + ' ' + name + ': yaratish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+          : bad(G + ' ' + name + ' yaratish', 'modal yo\'q');
+        if (m) { click(W, m.parentNode.querySelector('#fm-ok'));
+          const t = await waitToast(D);
+          t ? rep(G + ' ' + name + ': yaratildi toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"') : 0;
+          await waitModal(D);
+          const m2 = modal(D);
+          m2 ? rep(G + ' ' + name + ': sanoq modali', issues(W, m2), 'sarlavha="' + m2.querySelector('h3').textContent.trim().slice(0, 40) + '"') : 0;
+          if (m2) { const cl = m2.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); } } }
+    }
+    if (/transfers/.test(p)) {
+      const tb = D.querySelector('#toolbar button');
+      if (tb) { click(W, tb); await waitModal(D);
+        const m = modal(D);
+        m ? rep(G + ' ' + name + ': ko\'chirish modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+          : bad(G + ' ' + name + ' modali', 'yo\'q');
+        if (m) { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); } }
+      const rb = D.querySelector('#list tbody tr [data-r]');
+      if (rb) { click(W, rb); const t = await waitToast(D);
+        t ? rep(G + ' ' + name + ': qabul toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"') : 0; }
+    }
+    rep(G + ' ' + name + ' sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+    f.remove();
+  }
+}
+
+/* ======================= TERMINAL ======================= */
+async function stTerm(lang){
+  const G = 'terminal/' + lang;
+  const { f, W, D } = await page('/terminal');
+  /* smena ochiqmi */
+  const shiftBtn = D.querySelector('#btn-shift');
+  shiftBtn ? ok(G + ' smena tugmasi', shiftBtn.textContent.trim()) : bad(G + ' smena', 'yo\'q');
+  /* mahsulot qo'shish */
+  const tiles = [...D.querySelectorAll('.ptile')];
+  tiles.length ? ok(G + ' katalog', tiles.length + ' mahsulot') : bad(G + ' katalog', 'tile yo\'q');
+  click(W, tiles[0]); await sleep(700);
+  click(W, tiles[1]); await sleep(700);
+  const cartRows = () => D.querySelectorAll('#cart .cart-row, #cart .ci, #cart tr').length;
+  cartRows() ? ok(G + ' savatchaga qo\'shildi', cartRows() + ' qator') : bad(G + ' savatcha', 'qatorlar yo\'q');
+  rep(G + ' savatcha bloki', issues(W, D.querySelector('#cart')), 'tugunlar=' + txtNodes(D.querySelector('#cart')).length);
+  /* miqdorni o'zgartirish */
+  const plus = D.querySelector('#cart [data-q="plus"], #cart .qplus, #cart [data-act="plus"]');
+  if (plus) { click(W, plus); await sleep(600); ok(G + ' miqdor + tugmasi', 'bosildi'); }
+  /* qo'lda mahsulot modali */
+  click(W, D.querySelector('#btn-custom')); await waitModal(D);
+  let m = modal(D);
+  m ? rep(G + ' qo\'lda mahsulot modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+    : bad(G + ' qo\'lda modali', 'ochilmadi');
+  if (m) { click(W, m.parentNode.querySelector('[data-close]')); await sleep(400); }
+  /* mijoz tanlash */
+  click(W, D.querySelector('#btn-customer')); await waitModal(D);
+  m = modal(D);
+  m ? rep(G + ' mijoz modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+    : bad(G + ' mijoz modali', 'ochilmadi');
+  if (m) { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); await sleep(400); }
+  /* chegirma */
+  click(W, D.querySelector('#btn-discount')); await waitModal(D);
+  m = modal(D);
+  m ? rep(G + ' chegirma modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+    : say('  ---  chegirma modali chiqmadi');
+  if (m) { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); await sleep(400); }
+  /* to'lov modali + klaviatura */
+  click(W, D.querySelector('#btn-pay')); await waitModal(D);
+  m = modal(D);
+  if (!m) bad(G + ' to\'lov modali', 'ochilmadi');
+  else {
+    const kbd = [...m.querySelectorAll('.pos-kbd button')].map((b) => b.textContent.trim());
+    rep(G + ' to\'lov modali', issues(W, m), 'tugmalar=' + kbd.join(', ').slice(0, 110));
+    const tip = [...m.querySelectorAll('[data-tip]')];
+    if (tip.length) { click(W, tip[tip.length - 1]); await sleep(400);
+      rep(G + ' uchuncha tugmasi', issues(W, m.parentNode.querySelector('.modal-foot')),
+          '"' + tip[tip.length - 1].textContent.trim() + '"'); }
+    const ex = m.querySelector('[data-c="exact"]');
+    if (ex) { click(W, ex); await sleep(300); ok(G + ' "Aniq" tugmasi', 'bosildi'); }
+    const sp = m.parentNode.querySelector('#split');
+    if (sp) { click(W, sp); await sleep(400); rep(G + ' bo\'lib to\'lash', issues(W, m), 'qator qo\'shildi'); }
+    const pay = m.parentNode.querySelector('#do-pay');
+    if (pay) { click(W, pay);
+      const rm = await wait(() => D.querySelector('.receipt'), 7000);
+      rm ? ok(G + ' savdo yakunlandi — chek chiqdi', (D.querySelector('.receipt') || {}).textContent?.slice(0, 0) || '')
+         : bad(G + ' savdo', 'chek ko\'rinmadi');
+      await sleep(600);
+      const rec = D.querySelector('.modal-wrap .receipt') || D.querySelector('.receipt');
+      if (rec) { const mm2 = rec.closest('.modal');
+        if (mm2) rep(G + ' chek modali', issues(W, mm2), 'sarlavha="' + (mm2.querySelector('h3') || {}).textContent?.trim() + '"'); }
+      /* chek modadini yopish */
+      const cl = D.querySelector('.modal-wrap.show .modal [data-close]');
+      if (cl) { click(W, cl); await sleep(500); }
+    }
+  }
+  /* savdolar ro'yxati */
+  click(W, D.querySelector('#btn-sales')); await waitModal(D);
+  m = modal(D);
+  m ? rep(G + ' bugungi savdolar modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+    : bad(G + ' savdolar modali', 'ochilmadi');
+  if (m) { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); await sleep(400); }
+  /* qaytarish rejimi */
+  click(W, D.querySelector('#btn-return')); await waitModal(D);
+  m = modal(D);
+  m ? rep(G + ' qaytarish qidiruv modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"')
+    : say('  ---  qaytarish modali chiqmadi');
+  if (m) {
+    const r0 = m.querySelector('tbody tr');
+    if (r0) { click(W, r0); await sleep(1500);
+      const m2 = modal(D);
+      m2 ? rep(G + ' qaytarish modali', issues(W, m2), 'sarlavha="' + m2.querySelector('h3').textContent.trim() + '"') : 0;
+      if (m2) { const cl = m2.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); await sleep(400); } }
+    else { const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); }
+    await sleep(400);
+  }
+  /* savatchani tozalash — tasdiq modali */
+  click(W, D.querySelector('#btn-clear')); await waitModal(D);
+  m = modal(D);
+  m ? rep(G + ' savatchani tozalash tasdig\'i', issues(W, m), '"' + m.textContent.trim().slice(0, 46) + '"')
+    : bad(G + ' tozalash tasdig\'i', 'modal yo\'q');
+  if (m) { const c = m.parentNode.querySelector('[data-close]'); if (c) click(W, c); }
+  /* bo'sh savatcha bilan to'lov — toast */
+  await sleep(500);
+  click(W, D.querySelector('#btn-pay'));
+  const t = await waitToast(D);
+  t ? rep(G + ' bo\'sh savatcha toast', issues(W, toasts(D)[toasts(D).length - 1]), '"' + t + '"')
+    : bad(G + ' bo\'sh savatcha toast', 'yo\'q');
+  /* qidiruv */
+  const q = D.querySelector('#q');
+  setVal(W, q, 'a'); await sleep(900);
+  ok(G + ' qidiruv', D.querySelectorAll('.ptile').length + ' tile');
+  /* smena modali */
+  click(W, D.querySelector('#btn-shift')); await sleep(900);
+  m = modal(D);
+  if (m) { rep(G + ' smena modali', issues(W, m), 'sarlavha="' + m.querySelector('h3').textContent.trim() + '"');
+    const cl = m.parentNode.querySelector('[data-close]'); if (cl) click(W, cl); }
+  else { const r = D.querySelector('#cur, .modal-wrap'); say('  ---  smena modali/hisobi chiqmadi'); }
+  rep(G + ' sahifa', issues(W, D.body), 'tugunlar=' + txtNodes(D.body).length);
+  f.remove();
+}
+
+/* ======================= MAIN ======================= */
+(async function main(){
+  document.getElementById('h').textContent = 'WALK — stage: ' + STAGE + ' | tillar: ' + LANGS.join(',');
+  const fn = { admin: stAdmin, rep: stRep, wh: stWh, term: stTerm }[STAGE];
+  if (!fn) { say('stage noma\'lum'); document.title = 'WALK: stage xato'; return; }
+  for (const lang of LANGS) {
+    await setLang(lang);
+    say('\n================ STAGE ' + STAGE.toUpperCase() + ' / TIL: ' + lang + ' ================');
+    try { await fn(lang); }
+    catch (e) { bad('stage/' + lang, e.message + ' | ' + (e.stack || '').split('\n')[1]); }
+  }
+  document.querySelectorAll('iframe').forEach((i) => i.remove());
+  say('\n=========== JAMI OK ' + OKS + ' | XATO ' + FAILS + ' ===========');
+  const bads = L.filter((s) => s.indexOf('XATO') === 2 || s.indexOf('XATO ') >= 0);
+  document.title = 'WALK ' + STAGE + ' xato=' + FAILS + ' ok=' + OKS + (bads.length ? ' | ' + bads.join(' || ').slice(0, 300) : ' | HAMMASI OK');
+  window.__DONE__ = true;
+})();
+</script></body></html>

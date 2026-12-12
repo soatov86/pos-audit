@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="toolbar" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN_EDIT = {{ 'true' if has_perm(user, 'orders.edit') else 'false' }};
+const cfg = {
+  url: '/api/po', mount: 'list',
+  filters: [{ name: 'status', label: '', type: 'select', options: [
+    { value: '', label: 'Barcha holatlar' }, { value: 'draft', label: 'Qoralama' },
+    { value: 'sent', label: 'Yuborilgan' }, { value: 'partial', label: 'Qisman qabul' },
+    { value: 'received', label: 'Qabul qilingan' }, { value: 'cancelled', label: 'Bekor' }] }],
+  colFilters: {
+    number: { value: '', ph: 'Raqam' },
+    supplier_name: { value: '', ph: 'Yetkazib beruvchi' },
+    loc_name: { value: '', ph: 'Obyekt' },
+    lines: { value: '', type: 'number', ph: '0' },
+    amount: { value: '', type: 'number', ph: '0' },
+    expected_at: { value: '', type: 'date', ph: 'Sana' },
+    status: { value: '', type: 'select', options: [
+      { value: 'draft', label: 'Qoralama' }, { value: 'sent', label: 'Yuborilgan' },
+      { value: 'partial', label: 'Qisman' }, { value: 'received', label: 'Qabul' },
+      { value: 'cancelled', label: 'Bekor' }] },
+    created_at: { value: '', type: 'date', ph: 'Sana' },
+  },
+  columns: [
+    { key: 'number', label: 'Raqam' },
+    { key: 'supplier_name', label: 'Yetkazib beruvchi', render: (r) => POS.esc(r.supplier_name || '—') },
+    { key: 'loc_name', label: 'Obyekt' },
+    { key: 'lines', label: 'Pozitsiya', align: 'right' },
+    { key: 'amount', label: 'Summa', align: 'right', render: (r) => POS.money(r.amount) },
+    { key: 'expected_at', label: 'Kutilgan' },
+    { key: 'status', label: 'Holat', raw: true, render: (r) => Panel.statusTag(r.status) },
+    { key: 'created_at', label: 'Yaratilgan', render: (r) => POS.dt(r.created_at) },
+  ],
+  onRow: (r) => openPO(r.id),
+};
+Panel.crud(cfg);
+
+async function openPO(id) {
+  const po = await POS.api('/api/po/' + id);
+  const editable = CAN_EDIT && po.status !== 'received' && po.status !== 'cancelled';
+  const m = POS.modal({ title: `Xarid buyurtmasi ${po.number}`, wide: true });
+  m.body.innerHTML = `
+    <div class="form-grid g3">
+      <div class="fld"><label>Yetkazib beruvchi</label><input value="${POS.esc(po.supplier_name || '')}" readonly></div>
+      <div class="fld"><label>Obyekt</label><input value="${POS.esc(po.loc_name || '')}" readonly></div>
+      <div class="fld"><label>Holat</label><div>${Panel.statusTag(po.status)}</div></div>
+    </div>
+    <div class="scroll-x mt" id="po-lines"></div>`;
+  const draw = () => {
+    m.body.querySelector('#po-lines').innerHTML = `<table class="grid lines-editor"><thead><tr>
+      <th>Mahsulot</th><th style="width:110px">Buyurtma</th><th style="width:110px">Qabul</th>
+      <th style="width:120px">Tannarx</th><th style="width:110px">Qoldiq</th><th style="width:100px">Jami</th></tr></thead>
+      <tbody>${po.lines.map((l, i) => `<tr>
+        <td>${POS.esc(l.name)}<div class="hint">${POS.esc(l.sku)}</div></td>
+        <td><input data-q="${i}" value="${POS.num(l.qty)}" ${editable ? '' : 'readonly'}></td>
+        <td><input data-r="${i}" value="${POS.num(l.received_qty)}"></td>
+        <td><input data-c="${i}" value="${POS.money2(l.unit_cost)}" ${editable ? '' : 'readonly'}></td>
+        <td class="mono">${POS.num(l.stock)}</td>
+        <td class="mono ta-r" data-sum="${i}">${POS.money(l.qty * l.unit_cost)}</td></tr>`).join('')}
+      </tbody></table>`;
+  };
+  draw();
+  m.body.addEventListener('input', (e) => {
+    const i = e.target.dataset.q;
+    if (i === undefined) return;
+    const qv = POS.parseNum(e.target.value);
+    po.lines[i].qty = qv;
+    m.body.querySelector(`[data-sum="${i}"]`).textContent = POS.money(qv * po.lines[i].unit_cost);
+  });
+  const foot = [];
+  if (editable) foot.push(`<button class="btn" id="save">${POS.icon('save')} Saqlash</button>`);
+  if (editable && po.status === 'draft') foot.push(`<button class="btn" id="sent">${POS.icon('send')} Yetkazib beruvchiga yuborish</button>`);
+  if (editable) foot.push(`<button class="btn warn" id="cancel">Bekor qilish</button>`);
+  if (CAN_EDIT && po.status !== 'cancelled') foot.push(`<button class="btn ok" id="recv">${POS.icon('inbox')} Qabul qilish</button>`);
+  foot.push('<button class="btn primary" data-close>Yopish</button>');
+  m.foot.innerHTML = foot.join('');
+  const act = async (fn) => { const b = m.foot.querySelector('#' + fn.id); if (b) b.onclick = async () => {
+    try { await fn.run(); m.close(); cfg.reload(); } catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); } }; };
+  act({ id: 'save', run: async () => {
+    await POS.api('/api/po', { method: 'POST', body: {
+      id: po.id, supplier_id: po.supplier_id, location_id: po.location_id, note: po.note,
+      lines: po.lines.map((l) => ({ product_id: l.product_id, qty: l.qty, unit_cost: l.unit_cost })) } });
+    POS.toast('Saqlandi', 'ok');
+  } });
+  act({ id: 'sent', run: async () => { await POS.api(`/api/po/${po.id}/status`, { method: 'POST', body: { status: 'sent' } }); POS.toast('Yuborilgan deb belgilandi', 'ok'); } });
+  act({ id: 'cancel', run: async () => {
+    if (!await POS.confirmDlg('Buyurtma bekor qilinsinmi?')) return;
+    await POS.api(`/api/po/${po.id}/status`, { method: 'POST', body: { status: 'cancelled' } });
+    POS.toast('Bekor qilindi', 'ok');
+  } });
+  act({ id: 'recv', run: async () => {
+    const received = {};
+    m.body.querySelectorAll('[data-r]').forEach((i) => { received[i.dataset.r] = POS.parseNum(i.value); });
+    const r = await POS.api(`/api/po/${po.id}/receive`, { method: 'POST', body: { received } });
+    POS.toast(`${r.positions} pozitsiya qabul qilindi (${r.status})`, 'ok');
+  } });
+}
+
+/* yangi buyurtma */
+if (CAN_EDIT) {
+  const btn = document.createElement('button');
+  btn.className = 'btn primary';
+  btn.innerHTML = `${POS.icon('plus')} Yangi buyurtma`;
+  btn.onclick = async () => {
+    const head = await POS.formModal({
+      title: 'Yangi xarid buyurtmasi',
+      fields: [
+        { name: 'supplier_id', label: 'Yetkazib beruvchi', type: 'select', api: '/api/suppliers' },
+        { name: 'location_id', label: 'Qabul qilinadigan obyekt', type: 'select',
+          options: [{% for l in locations %}{ value: {{ l.id }}, label: {{ l.name|tojson }} }{% if not loop.last %},{% endif %}{% endfor %}],
+          default: {{ location_id }} },
+        { name: 'expected_at', label: 'Kutilgan sana', type: 'date' },
+        { name: 'note', label: 'Izoh', type: 'textarea', full: true },
+      ],
+      submitText: 'Davom etish',
+    });
+    if (!head) return;
+    if (!head.location_id) head.location_id = {{ location_id }};
+    await editor(head);
+  };
+  document.getElementById('toolbar').appendChild(btn);
+}
+
+async function editor(head, existing) {
+  const prods = (await POS.api('/api/products?limit=1000&all=1')).items;
+  const lines = existing ? existing.lines.map((l) => ({ product_id: l.product_id, name: l.name, qty: l.qty, unit_cost: l.unit_cost })) : [];
+  const m = POS.modal({ title: 'Buyurtma qatorlari', wide: true });
+  const draw = () => {
+    m.body.innerHTML = `<div class="toolbar">
+        <input id="pq" class="grow" placeholder="Mahsulot qo'shish: nom yoki artikul">
+        <button class="btn primary sm" id="padd">${POS.icon('plus')} Qo'shish</button></div>
+      <div id="pick"></div>
+      <div class="scroll-x" id="lines"></div>`;
+    const dd = () => {
+      const qv = m.body.querySelector('#pq').value.trim().toLowerCase();
+      if (!qv) { m.body.querySelector('#pick').innerHTML = ''; return; }
+      const found = prods.filter((p) => p.active && (p.name.toLowerCase().includes(qv) || p.sku.toLowerCase().includes(qv))).slice(0, 8);
+      m.body.querySelector('#pick').innerHTML = '';
+      POS.liveTable(m.body.querySelector('#pick'), [
+        { key: 'sku', label: 'Artikul' }, { key: 'name', label: 'Nomi' },
+        { key: 'cost_price', label: 'Tannarx', align: 'right', render: (r) => POS.money(r.cost_price) },
+        { key: 'stock', label: 'Qoldiq', align: 'right', render: (r) => POS.num(r.stock) },
+        { key: 'a', label: '', noFilter: true, raw: true, render: () => '<button class="btn sm">Qo\'shish</button>' }], found,
+        { onRow: (p) => {
+          lines.push({ product_id: p.id, name: p.name, qty: Math.max(1, Math.ceil(p.min_stock * 2 - p.stock)), unit_cost: p.cost_price });
+          draw();
+        } });
+    };
+    m.body.querySelector('#pq').oninput = POS.debounce(dd, 200);
+    m.body.querySelector('#padd').onclick = dd;
+    m.body.querySelector('#lines').innerHTML = `<table class="grid lines-editor"><thead><tr>
+      <th>Mahsulot</th><th style="width:120px">Miqdor</th><th style="width:140px">Tannarx</th>
+      <th style="width:130px">Jami</th><th style="width:50px"></th></tr></thead><tbody>
+      ${lines.map((l, i) => `<tr><td>${POS.esc(l.name)}</td>
+        <td><input data-q="${i}" value="${POS.num(l.qty)}"></td>
+        <td><input data-c="${i}" value="${POS.money2(l.unit_cost)}"></td>
+        <td class="mono ta-r" data-s="${i}">${POS.money(l.qty * l.unit_cost)}</td>
+        <td><button class="btn sm danger" data-x="${i}" title="O'chirish">${POS.icon('x')}</button></td></tr>`).join('')}
+      </tbody><tfoot><tr><td colspan="3" class="ta-r"><b>Jami</b></td>
+        <td class="mono ta-r"><b id="tot">${POS.money(lines.reduce((a, l) => a + l.qty * l.unit_cost, 0))}</b></td><td></td></tr></tfoot></table>`;
+    m.body.querySelectorAll('[data-q]').forEach((i) => i.oninput = () => {
+      lines[i.dataset.q].qty = POS.parseNum(i.value); recalc(); });
+    m.body.querySelectorAll('[data-c]').forEach((i) => i.oninput = () => {
+      lines[i.dataset.c].unit_cost = POS.parseNum(i.value); recalc(); });
+    m.body.querySelectorAll('[data-x]').forEach((i) => i.onclick = () => { lines.splice(parseInt(i.dataset.x, 10), 1); draw(); });
+    const recalc = () => {
+      lines.forEach((l, i) => { const e = m.body.querySelector(`[data-s="${i}"]`); if (e) e.textContent = POS.money(l.qty * l.unit_cost); });
+      m.body.querySelector('#tot').textContent = POS.money(lines.reduce((a, l) => a + l.qty * l.unit_cost, 0));
+    };
+  };
+  draw();
+  m.foot.innerHTML = '<button class="btn" data-close>Bekor</button><button class="btn primary" id="ok">Saqlash</button>';
+  m.foot.querySelector('#ok').onclick = async () => {
+    try {
+      const body = { ...head, lines };
+      if (existing) body.id = existing.id;
+      await POS.api('/api/po', { method: 'POST', body });
+      POS.toast('Buyurtma saqlandi', 'ok');
+      m.close(); cfg.reload();
+    } catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+  };
+}
+</script>
+{% endblock %}

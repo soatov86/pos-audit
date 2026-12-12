@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block bodyclass %}pos-page{% endblock %}
+{% block pagetitle %}Savdo terminali{% endblock %}
+{% block content %}
+<div class="pos-body">
+  <section class="pos-left">
+    <div class="pos-head">
+      <button class="btn sm" id="btn-shift" title="{{ _('Smena / kassa') }}">{{ icon('cash') }} <span id="shift-state">{{ _("Kassa") }}</span></button>
+      <div class="search"><input id="q" placeholder="{{ _('Nomi, artikuli yoki shttrix (skaner) — F2') }}" autocomplete="off"></div>
+      <button class="btn sm" id="btn-custom" title="{{ _('Qo\'lda mahsulot qo\'shish') }}">{{ icon('plus') }}<span>{{ _("Qo'lda") }}</span></button>
+      <button class="btn sm" id="btn-held" title="{{ _('Pauza\'dagi savdolar') }}">{{ icon('pause') }} <span id="held-count">0</span></button>
+      <button class="btn sm" id="btn-sales" title="{{ _('Bugungi savdolar') }}">{{ icon('receipt') }}<span>{{ _("Savdolar") }}</span></button>
+      <button class="btn sm" onclick="location.href='/admin/dashboard'">{{ icon('settings') }}<span>{{ _("Panel") }}</span></button>
+    </div>
+    <div class="pos-cats" id="cats"></div>
+    <div id="held-bar" class="held-list" style="display:none"></div>
+    <div class="pos-grid" id="grid"></div>
+    <div class="pos-head" style="border-top:1px solid var(--line);border-bottom:0">
+      <div class="kbd-hints">
+        <span><span class="kbd">F2</span> {{ _("qidiruv") }}</span>
+        <span><span class="kbd">F4</span> {{ _("mijoz") }}</span>
+        <span><span class="kbd">F6</span> {{ _("chegirma") }}</span>
+        <span><span class="kbd">F8</span> {{ _("pauza") }}</span>
+        <span><span class="kbd">F9</span> {{ _("toʻlov") }}</span>
+        <span><span class="kbd">{{ _("Esc") }}</span> {{ _("tozalash") }}</span>
+        <span><span class="kbd">{{ _("Del") }}</span> {{ _("qatorni oʻchirish") }}</span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="pos-right">
+    <div class="cart-head">
+      <div>
+        <b id="cart-title">{{ _("Savatcha") }}</b>
+        <div class="who" id="who">{{ _("Mijoz: chakana") }}</div>
+      </div>
+      <div class="btn-row">
+        <button class="btn sm" id="btn-customer" title="{{ _('Mijoz (F4)') }}">{{ icon('user-check') }}</button>
+        <button class="btn sm" id="btn-discount" title="{{ _('Chegirma (F6)') }}">%</button>
+        <button class="btn sm" id="btn-return" title="{{ _('Qaytarish') }}">{{ icon('undo') }}</button>
+        <button class="btn sm danger" id="btn-clear" title="{{ _('Tozalash (Esc)') }}">{{ icon('x') }}</button>
+      </div>
+    </div>
+    <div class="cart-items" id="cart"><div class="cart-empty">{{ _("Savatcha boʻsh.") }}<br>{{ _("Mahsulotni tanlang yoki shttrixni skanerlang.") }}</div></div>
+    <div class="cart-foot">
+      <div class="sumrow"><span>{{ _("Mahsulotlar") }}</span><span id="s-sub" class="mono">0</span></div>
+      <div class="sumrow"><span>{{ _("Chegirma") }}</span><span id="s-dis" class="mono neg">0</span></div>
+      <div class="sumrow"><span id="s-tax-label">{{ _("Soliq") }}</span><span id="s-tax" class="mono">0</span></div>
+      <div class="sumrow" id="s-promo-row" style="display:none"><span class="mut" id="s-promo"></span></div>
+      <div class="sumrow big"><span>{{ _("Jami") }}</span><span id="s-total" class="mono">0</span></div>
+
+      <div class="pay-methods" id="pms">
+        <button class="pm on" data-m="cash">{{ icon('cash') }}<span>{{ _("Naqd") }}</span></button>
+        <button class="pm" data-m="card">{{ icon('card') }}<span>{{ _("Karta") }}</span></button>
+        <button class="pm" data-m="transfer">{{ icon('bank') }}<span>{{ _("Oʻtkazma") }}</span></button>
+        <button class="pm" data-m="bonus" id="pm-bonus">{{ icon('star') }}<span>{{ _("Ballar") }}</span></button>
+      </div>
+      <div id="pay-extra">
+        <div class="sumrow"><span>{{ _("Toʻlov") }}</span><input id="tender" class="mono" style="width:130px;text-align:right" placeholder="0"></div>
+        <div class="sumrow"><span>{{ _("Qaytim") }}</span><span id="s-change" class="mono">0</span></div>
+      </div>
+      <button class="btn primary big" id="btn-pay" style="width:100%;margin-top:8px;justify-content:center">
+        {{ _("Toʻlov (F9)") }}
+      </button>
+    </div>
+  </aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ asset('js/pos.js') }}"></script>
+{% endblock %}

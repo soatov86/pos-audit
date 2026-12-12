@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8">
+<title>Modal sarlavhalari — haqiqiy DOM holati</title>
+<style>
+ body{font-family:system-ui,Arial;margin:16px;background:#0f1115;color:#e6e8ee}
+ h1{font-size:16px} #sum{border:1px solid #444;padding:8px;margin:8px 0;white-space:pre-wrap;font-weight:bold}
+ #log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+ .muted{color:#8b93a5}
+</style></head><body>
+<h1>Modal sarlavhalari — brauzerdagi HAQIQIY matn (tarjimadan keyin)</h1>
+<div class="muted">Maqsad: dinamik yig'ilgan sarlavhalar (<code>'Qoldiq harakati: ' + nom</code>)
+DOM'ga yozilgach <code>tr()</code> / fraza fallback orqali tarjima bo'layotganini yoki
+o'zbekcha qolayotganini o'lchash. <code>t()</code> buni ko'rsatmaydi — u faqat aniq kalit va
+andozalarni qaraydi.</div>
+<div id="sum">ishlayapti...</div>
+<div id="log"></div>
+<script>
+/* [sahifa, tugma selectori, kutilmaydigan o'zbekcha bosh so'z(lar)] */
+const CASES = [
+  ['/admin/stock', '#list tbody tr [data-a]', ['Qoldiq harakati']],
+  ['/admin/products', '#list tbody tr [data-v]', ['Variant']],
+  ['/admin/orders', '#list tbody tr', ['Xarid buyurtmasi']],
+  ['/admin/counts', '#list tbody tr', ['Inventarizatsiya']],
+  ['/admin/transfers', '#list tbody tr', ["Ko'chirish"]],
+  ['/admin/users', '#list tbody tr [data-e]', ['Xodimni tahrirlash']],
+  ['/admin/shifts', '#list tbody tr [data-z]', ['Z-hisobot']],
+  ['/ombor/receive', '#list tbody tr', ['Qabul qilish']],
+  ['/terminal', '#btn-sales', ['Chek']],
+];
+const LANGS = ['en', 'ru'];
+const APOS = '\u02bb\u02bc\u02be\u2018\u2019\u00b4`\u2032';
+const norm = (s) => { let t = String(s).replace(/\s+/g, ' ').trim();
+  for (const c of APOS) t = t.split(c).join("'"); return t.toLowerCase(); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function openFrame(url){
+  return new Promise((res) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:1400px;height:900px;position:fixed;left:-99999px;top:0;border:0';
+    f.src = url; let done = false;
+    const fin = () => { if (done) return; done = true; setTimeout(() => res(f), 1000); };
+    f.onload = fin; setTimeout(fin, 15000);
+    document.body.appendChild(f);
+  });
+}
+const L = [];
+function say(s){ L.push(s); document.getElementById('log').textContent = L.join('\n'); }
+
+let FAIL = 0; const FAILS = [];
+async function setLang(lang){ const f = await openFrame('/lang/' + lang + '?next=/admin/dashboard&_=' + Date.now()); f.remove(); await sleep(120); }
+
+async function run(lang){
+  await setLang(lang);
+  for (const [page, sel, uzWords] of CASES){
+    const f = await openFrame(page + (page.includes('?') ? '&' : '?') + '_=' + Date.now());
+    const w = f.contentWindow, d = w.document;
+    let line;
+    try {
+      let b = d.querySelector(sel);
+      if (!b && sel.includes('[data-')) b = d.querySelector('#list tbody tr');
+      if (!b && sel.includes('data-z')) { say(`[${lang}] ${page} — ma'lumot yo'q (yopilgan smena topilmadi), o'tkazildi`); f.remove(); continue; }
+      if (!b) { line = `[${lang}] ${page} — tugma yo'q (${sel})`; FAIL++; FAILS.push(line); f.remove(); say(line); continue; }
+      b.click();
+      await sleep(1400);
+      const m = d.querySelector('.modal-wrap.show .modal') || d.querySelector('.modal-wrap .modal');
+      if (!m) { line = `[${lang}] ${page} — modal ochilmadi`; FAIL++; FAILS.push(line); f.remove(); say(line); continue; }
+      const h3 = (m.querySelector('h3') || {}).textContent || '';
+      const hn = norm(h3);
+      /* Til-neytral yozuvlar (EN'da 'Variant:' -> 'Variant:') xato emas:
+         agar sarlavhaning bosh qismi lug'atda tarjimasi ORIGINAL BILAN BIR XIL
+         kalit bo'lsa, holat OK hisoblanadi. */
+      const dict = (w.I18N && w.I18N.dict) || {};
+      const neutral = (u) => {
+        // 'Variant' va 'Variant:' kalitlarining ikkalasini ham ko'rib chiqamiz
+        for (const p of [norm(u), norm(u) + ':']){
+          const tr = dict[p];
+          if (tr && norm(tr) === p) return true;
+        }
+        return false;
+      };
+      const stillUz = uzWords.some((u) => hn.startsWith(norm(u))) &&
+                      !uzWords.some((u) => neutral(norm(u)));
+      /* sarlavha t() ga ham tushmasa, DOM'da tarjima bo'lgan bo'lishi mumkin —
+         shuning uchun aynan DOM matnini olamiz */
+      const viaT = w.t ? w.t(h3) : h3;
+      if (stillUz) {
+        line = `[${lang}] ${page} → O'ZBEKCHA QOLDI: "${h3.trim()}" (t()="${String(viaT).trim()}")`;
+        FAIL++; FAILS.push(line);
+      } else {
+        line = `[${lang}] ${page} → "${h3.trim().slice(0, 60)}"` +
+               (String(viaT).trim() === h3.trim() ? '' : '  [t() farq: ' + String(viaT).trim().slice(0,50) + ']');
+      }
+    } catch (e) { line = `[${lang}] ${page} — xato: ${e.message}`; FAIL++; FAILS.push(line); }
+    say(line);
+    f.remove();
+  }
+}
+
+/* DOM'da ochib bo'lmaydigan (ma'lumot talab qiladigan) dinamik sarlavhalar —
+   JS tarjima funksiyasi orqali tekshiriladi: window.t('<namuna>') o'zgarmas
+   bo'lsa, lug'atda andoza yo'q degani. */
+const TPL_SAMPLES = [
+  ['Z-hisobot Z-2026-000001', 'Z-hisobot'],
+  ['Chek SO-2026-000520', 'Chek'],
+  ['Chek QAY-2026-000008', 'Chek'],
+  ['Qoldiq harakati: Banan', 'Qoldiq harakati'],
+  ['Xodimni tahrirlash: Alisherov Rustam', 'Xodimni tahrirlash'],
+  ['Qabul qilish: XAR-2026-000001 · «Alfa» MChJ', 'Qabul qilish'],
+  ['Inventarizatsiya INV-2026-000006 · Markaziy do\'kon', 'Inventarizatsiya'],
+  ['Xarid buyurtmasi XAR-2026-000007', 'Xarid buyurtmasi'],
+  ['Ko\'chirish KOCH-2026-000006', 'Ko\'chirish'],
+  ['Variant: Banan', 'Variant'],
+];
+async function runTpl(lang){
+  await setLang(lang);
+  const f = await openFrame('/admin/dashboard?_=' + Date.now());
+  const w = f.contentWindow;
+  for (const [sample, uzWord] of TPL_SAMPLES){
+    let out;
+    try { out = w.t(sample); } catch (e) { out = 'XATO: ' + e.message; }
+    const changed = String(out).trim() !== sample.trim();
+    const dict = (w.I18N && w.I18N.dict) || {};
+    const neutral = [norm(uzWord), norm(uzWord) + ':'].some((p) => dict[p] && norm(dict[p]) === p);
+    if (!changed && !neutral){
+      FAIL++; const line = `[${lang}] t() ANDOZA YO'Q: "${sample}" → "${out}"`;
+      FAILS.push(line); say(line);
+    } else {
+      say(`[${lang}] t(): "${sample}" → "${out}"${neutral && !changed ? ' (til-neytral)' : ''}`);
+    }
+  }
+  f.remove();
+}
+
+(async function main(){
+  for (const lang of LANGS) await run(lang);
+  say('\n=== ANDOZALAR (JS t(), DOM talab qilmaydiganlar) ===');
+  for (const lang of LANGS) await runTpl(lang);
+  await setLang('uz');
+  document.querySelectorAll('iframe').forEach((i) => i.remove());   // o'qishni osonlashtirish
+  const txt = `JAMI XATO: ${FAIL}` + (FAILS.length ? '\n' + FAILS.join('\n') : '');
+  document.getElementById('sum').textContent = txt;
+  /* Xulosani sarlavhaga ham yozamiz: brauzer o'qishida iframe matni
+       uzun bo'lib, asosiy blok ko'rinmay qoladi. */
+  document.title = `TITLE-CHECK xatolar: ${FAIL}` +
+    (FAILS.length ? ' | ' + FAILS.join(' || ').slice(0, 400) : ' | HAMMASI OK');
+  window.__DONE__ = true;
+})();
+</script></body></html>

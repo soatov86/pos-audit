@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div id="cur"></div>
+<div class="panel mt fill"><div class="ph">{{ _("Smenalar tarixi") }}</div><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN_SHIFT = {{ 'true' if has_perm(user, 'shift.own') else 'false' }};
+
+// `${...}` bilan aralashgan qatorlarni DOM tarjimasi taniy olmaydi
+// (butun tugun lug'atda yo'q) — shuning uchun qismlarni alohida t() qilamiz.
+// Butun sahifa skripti uchun yuqorida e'lon qilinadi (Z-hisobot ham shu yerda).
+const L = (s) => (window.t ? window.t(s) : s);
+// Ko'plik formasi (ru: 1 возврат / 2 возврата / 5 возвратов)
+const P = (s, n) => (window.tp ? window.tp(s, n) : L(s));
+
+async function currentShift() {
+  const box = document.getElementById('cur');
+  let sh;
+  try {
+    sh = await POS.api('/api/shift/current');
+  } catch (e) { box.innerHTML = `<div class="panel"><div class="pb">${L('Maʼlumot yoʻq')}</div></div>`; return; }
+  if (!sh) {
+    box.innerHTML = `<div class="panel"><div class="pb right" style="justify-content:space-between">
+      <div><b>${L('Ochiq smena yo\'q.')}</b> <span class="mut">${L('Savdo qilish uchun kassani oching.')}</span></div>
+      ${CAN_SHIFT ? `<button class="btn primary" id="open">${POS.icon('cash')} ${L('Kassani ochish')}</button>` : ''}</div></div>`;
+    const b = document.getElementById('open');
+    if (b) b.onclick = async () => {
+      const v = await POS.formModal({ title: L('Kassani ochish'),
+        fields: [{ name: 'opening_cash', label: L("Boshlang'ich naqd (so'm)"), type: 'money', default: 0 }],
+        submitText: L('Ochish') });
+      if (!v) return;
+      try { await POS.api('/api/shift/open', { method: 'POST', body: v }); POS.toast(L('Smena ochildi'), 'ok'); currentShift(); reload(); }
+      catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+    };
+    return;
+  }
+  box.innerHTML = `<div class="panel"><div class="ph">${L('Ochiq smena')} ${POS.esc(sh.number)} · ${POS.dt(sh.opened_at)}
+      ${CAN_SHIFT ? `<button class="btn danger sm" id="close">${POS.icon('stop')} ${L('Smenani yopish')}</button>` : ''}</div>
+    <div class="pb"><div class="cards">
+      <div class="card"><div class="k">${L('Cheklar')}</div><div class="v">${sh.sales_count}</div><div class="s">${sh.returns_count} ${P('ta qaytarish', sh.returns_count)}</div></div>
+      <div class="card ok"><div class="k">${L('Tushum')}</div><div class="v">${POS.money(sh.revenue)}</div></div>
+      <div class="card"><div class="k">${L('Yalpi foyda')}</div><div class="v">${POS.money(sh.profit)}</div><div class="s">${L('marja hisobi')}</div></div>
+      <div class="card"><div class="k">${L('Kutilayotgan naqd')}</div><div class="v">${POS.money(sh.expected_cash)}</div><div class="s">${L('boshlang\'ich')} ${POS.money(sh.opening_cash)}</div></div>
+    </div>
+    <div class="mt" id="pay-table"></div>
+    </div></div>`;
+  POS.liveTable(document.getElementById('pay-table'), [
+    { key: 'method', label: 'To\'lov', render: (r) => L({ cash: 'Naqd', card: 'Karta', transfer: 'O\'tkazma', bonus: 'Ballar' }[r.method] || r.method) },
+    { key: 'amount', label: 'Summa', align: 'right', render: (r) => POS.money(r.amount) },
+    { key: 'tip', label: 'Uchuncha', align: 'right', render: (r) => POS.money(r.tip) }], sh.payments);
+  const c = document.getElementById('close');
+  if (c) c.onclick = async () => {
+    const counts = {};
+    const body = sh.payments.map((p) => `<div class="fld"><label>${p.method === 'cash' ? L('Naqd') : Panel.methodText(p.method)} — ${L('faktiy sanoq')}</label>
+      <input class="mono" data-cnt="${p.method}" value="${POS.money2(p.method === 'cash' ? sh.expected_cash : p.amount + p.tip)}"></div>`).join('');
+    const m = POS.modal({ title: L('Smenani yopish (Z-hisobot)'),
+      body: `<div class="form-grid">${body}<div class="fld full"><label>${L('Izoh')}</label><input id="nt"></div></div>` });
+    m.foot.innerHTML = `<button class="btn" data-close>${L('Bekor')}</button><button class="btn danger" id="ok">${L('Yopish')}</button>`;
+    m.foot.querySelector('#ok').onclick = async () => {
+      m.body.querySelectorAll('[data-cnt]').forEach((i) => counts[i.dataset.cnt] = POS.parseNum(i.value));
+      try {
+        const z = await POS.api('/api/shift/close', { method: 'POST', body: { counts, note: m.body.querySelector('#nt').value } });
+        m.close();
+        // Xabar tarjimasi: toast ichida HTML bo'lsa T() qo'llanilmaydi,
+        // shuning uchun qismlar alohida tarjima qilinib yig'iladi.
+        POS.toast({ html: `${L('Smena yopildi')}. ${L('Naqd farqi')}: <b>${POS.money(z.difference)}</b> ${window.BOOT.money}` },
+          z.difference === 0 ? 'ok' : 'warn', 7000);
+        currentShift(); reload();
+      } catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+    };
+  };
+}
+
+const cfg = {
+  url: '/api/shifts', mount: 'list',
+  colFilters: {
+    number: { value: '', ph: 'Raqam' },
+    user_name: { value: '', ph: 'Kassir' },
+    loc_name: { value: '', ph: 'Obyekt' },
+    opened_at: { value: '', type: 'date', ph: 'Ochildi' },
+    closed_at: { value: '', type: 'date', ph: 'Yopildi' },
+    opening_cash: { value: '', type: 'number', ph: '0' },
+    revenue: { value: '', type: 'number', ph: '0' },
+    counted_cash: { value: '', type: 'number', ph: '0' },
+    difference: { value: '', type: 'number', ph: '0' },
+    status: { value: '', type: 'select', options: [
+      { value: 'open', label: 'Ochiq' }, { value: 'closed', label: 'Yopilgan' }] },
+  },
+  columns: [
+    { key: 'number', label: 'Raqam' },
+    { key: 'user_name', label: 'Kassir' },
+    { key: 'loc_name', label: 'Obyekt' },
+    { key: 'opened_at', label: 'Ochildi', render: (r) => POS.dt(r.opened_at) },
+    { key: 'closed_at', label: 'Yopildi', render: (r) => POS.dt(r.closed_at || '') || '—' },
+    { key: 'opening_cash', label: 'Boshlang\'ich', align: 'right', render: (r) => POS.money(r.opening_cash) },
+    { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) },
+    { key: 'counted_cash', label: 'Sanoq', align: 'right', render: (r) => r.counted_cash === null ? '—' : POS.money(r.counted_cash) },
+    { key: 'difference', label: 'Farq', align: 'right', raw: true, render: (r) => r.difference === null ? '—'
+      : `<span class="${r.difference === 0 ? '' : 'low'}">${POS.money(r.difference)}</span>` },
+    { key: 'status', label: 'Holat', raw: true, render: (r) => Panel.statusTag(r.status) },
+    { key: 'act', label: '', raw: true, render: () => '<button class="btn sm" data-z>Z</button>' },
+  ],
+};
+let reload = () => {};
+Panel.crud(cfg).then((c) => {
+  reload = c.reload;
+  document.getElementById('list').addEventListener('click', async (e) => {
+    if (!e.target.closest('[data-z]')) return;
+    const row = (cfg._visible || cfg.data || [])[parseInt(e.target.closest('tr').dataset.i, 10)];
+    if (!row) return;
+    let z;
+    try {
+      z = await POS.api(`/api/shift/${row.id}/report/Z`);
+    } catch (err) { POS.toast(POS.esc(err.message), 'err', 5000); return; }
+    // .receipt konteyneri DOM-tarjimadan tashqarida (chek — original),
+    // shuning uchun yorliqlar L() bilan SHU yerda tarjima qilinadi.
+    const html = `<div class="receipt"><h4>${L('Z-hisobot').toUpperCase()}</h4><div class="ctr">${POS.esc(z.number)}</div>
+      <hr><div>${L('Ochildi')}: ${POS.dt(z.opened_at)}<div>${L('Yopildi')}: ${POS.dt(z.closed_at || '')}</div></div>
+      <hr><table>
+      <tr><td>${L('Cheklar')}</td><td class="r">${z.sales_count}</td></tr>
+      <tr><td>${L('Qaytarishlar')}</td><td class="r">${z.returns_count}</td></tr>
+      <tr><td>${L('Tushum')}</td><td class="r">${POS.money(z.revenue)}</td></tr>
+      <tr><td>${L('Chegirmalar')}</td><td class="r">${POS.money(z.discounts)}</td></tr>
+      <tr><td>${L('Soliq')}</td><td class="r">${POS.money(z.taxes)}</td></tr>
+      <tr><td>${L('Tannarx')}</td><td class="r">${POS.money(z.cost)}</td></tr>
+      <tr><td><b>${L('Yalpi foyda')}</b></td><td class="r"><b>${POS.money(z.profit)}</b></td></tr></table><hr>
+      <table>${z.payments.map((p) => `<tr><td>${Panel.methodText(p.method)}</td><td class="r">${POS.money(p.amount + p.tip)}</td></tr>`).join('')}</table><hr>
+      <table><tr><td>${L('Boshlang\'ich naqd')}</td><td class="r">${POS.money(z.opening_cash)}</td></tr>
+      <tr><td>${L('Kutilayotgan naqd')}</td><td class="r">${POS.money(z.expected_cash)}</td></tr>
+      <tr><td>${L('Faktiy sanoq')}</td><td class="r">${z.counted_cash === null ? '—' : POS.money(z.counted_cash)}</td></tr>
+      <tr><td><b>${L('Farq')}</b></td><td class="r"><b>${z.difference === null ? '—' : POS.money(z.difference)}</b></td></tr></table></div>`;
+    const m = POS.modal({ title: L('Z-hisobot') + ' ' + z.number, body: html });
+    m.foot.innerHTML = `<button class="btn" data-close>${L('Yopish')}</button><button class="btn primary" id="p">${POS.icon('printer')} ${L('Chop etish')}</button>`;
+    m.foot.querySelector('#p').onclick = () => POS.printHTML(html, 'Z ' + z.number);
+  });
+});
+currentShift();
+</script>
+{% endblock %}

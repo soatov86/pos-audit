@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Tillar bo'yicha avtomatik tekshiruv</title>
+<style>
+ body{font-family:system-ui,Arial;margin:16px;background:#0f1115;color:#e6e8ee}
+ h1{font-size:18px} table{border-collapse:collapse;width:100%;font-size:12px;margin-top:10px}
+ th,td{border:1px solid #2a2f3a;padding:4px 6px;vertical-align:top;text-align:left}
+ th{background:#1a1f2b;position:sticky;top:0}
+ .ok{color:#37b24d} .bad{color:#ff6b6b} .warn{color:#f59f00}
+ .muted{color:#8b93a5} code{background:#1a1f2b;padding:1px 4px;border-radius:3px}
+ #log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+</style>
+</head>
+<body>
+<h1>Barcha sahifalar × 3 til — haqiqiy brauzer renderida tarjima tekshiruvi</h1>
+<div class="muted">Mantiq: har bir sahifa iframe'da haqiqiy til (cookie) bilan ochiladi, JS renderi
+tugagach barcha ko'rinadigan matn tugunlari yig'iladi va <code>POS_I18N.t()</code> bilan
+solishtiriladi. Tarjimasi LUG'ATDA BOR bo'lgan, lekin DOM'da o'zbekcha qolgan tugun — xato.</div>
+<div id="log">boshlanishi...</div>
+<table id="res" style="display:none">
+ <thead><tr><th>Til</th><th>Sahifa</th><th>Holat</th><th>Tugunlar</th><th>Tarjimasi qolgan o'zbekcha matnlar</th></tr></thead>
+ <tbody></tbody>
+</table>
+<script>
+const PAGES = ['/', '/terminal', '/admin/dashboard', '/admin/products', '/admin/stock',
+ '/admin/orders', '/admin/customers', '/admin/promotions', '/admin/shifts', '/admin/counts',
+ '/admin/transfers', '/admin/users', '/admin/settings', '/admin/audit',
+ '/hisobotlar/', '/hisobotlar/sales', '/hisobotlar/products', '/hisobotlar/stock',
+ '/hisobotlar/staff', '/hisobotlar/shifts',
+ '/ombor/', '/ombor/stock', '/ombor/orders', '/ombor/counts', '/ombor/transfers',
+ '/ombor/receive', '/kirish'];
+
+const APOS = '\u02bb\u02bc\u02be\u2018\u2019\u00b4`\u2032';
+function norm(s){ let t = String(s).replace(/\s+/g,' ').trim();
+  for (const ch of APOS) t = t.split(ch).join("'"); return t.toLowerCase(); }
+
+/* Sahifa ichidagi barcha ko'rinadigan matn tugunlari */
+function textNodes(win, root, out){
+  const SKIP = {SCRIPT:1, STYLE:1, NOSCRIPT:1, TEXTAREA:1, CODE:1, PRE:1, CANVAS:1};
+  const walk = (n) => {
+    if (!n || SKIP[n.nodeName]) return;
+    if (n.nodeType === 3){ if (n.nodeValue.trim()) out.push(n); return; }
+    if (n.nodeType !== 1) return;
+    if (n.id === 'receipt' || (n.classList && n.classList.contains('receipt'))) return;
+    let c = n.firstChild;
+    while (c){ walk(c); c = c.nextSibling; }
+  };
+  walk(root || win.document.body);
+}
+
+/* Atributlar ham tekshiriladi (placeholder, title) */
+function attrNodes(win, out){
+  const ATTRS = ['placeholder','title','alt','aria-label'];
+  win.document.querySelectorAll('*').forEach((el) => {
+    ATTRS.forEach((a) => { const v = el.getAttribute && el.getAttribute(a);
+      if (v && v.trim()) out.push({el, a, v}); });
+  });
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function openPage(url){
+  return new Promise((resolve) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:1400px;height:900px;position:fixed;left:-99999px;top:0;border:0';
+    f.src = url;
+    let done = false;
+    const finish = () => { if (done) return; done = true; resolve(f); };
+    f.onload = () => { setTimeout(finish, 700); };   // JS render + observer uchun
+    f.onerror = finish;
+    setTimeout(finish, 12000);
+    document.body.appendChild(f);
+  });
+}
+
+async function setLang(lang){
+  const f = await openPage('/lang/' + lang + '?next=/admin/dashboard');
+  await sleep(200);
+  f.remove();
+}
+
+const results = [];
+
+async function checkPage(lang, page){
+  const f = await openPage(page + (page.includes('?') ? '&' : '?') + '_ts=' + Date.now());
+  const win = f.contentWindow;
+  let state = 'ok', note = '', count = 0;
+  try {
+    const doc = win.document;
+    const title = doc.title || '';
+    const nodes = [];
+    textNodes(win, doc.body, nodes);
+    const bad = [];
+    const hasT = !!(win.POS_I18N && win.POS_I18N.t);
+    const dict = (win.I18N && win.I18N.dict) || {};
+    count = nodes.length;
+    if (lang !== 'uz') {
+      if (!hasT) { state = 'bad'; note = 'POS_I18N yo\u02bbq (tarjima ishga tushmagan)'; }
+      else {
+        const seen = new Set();
+        for (const n of nodes) {
+          const core = n.nodeValue.trim();
+          if (!core || core.length < 2) continue;
+          let want;
+          try { want = win.POS_I18N.t(core); } catch (e) { continue; }
+          if (want !== core) {
+            // DOM hali original — demak tarjima o'tkazib yuborilgan
+            if (!seen.has(core)) { seen.add(core); bad.push(core.slice(0, 60)); }
+          }
+        }
+        // Atributlar
+        const attrs = [];
+        attrNodes(win, attrs);
+        for (const a of attrs) {
+          let want;
+          try { want = win.POS_I18N.t(a.v.trim()); } catch (e) { continue; }
+          if (want !== a.v.trim() && a.el.getAttribute(a.a) === a.v) {
+            bad.push('@' + a.a + '=' + a.v.trim().slice(0, 50));
+          }
+        }
+        // Lug'atda kaliti bor, lekin ko'rinayotgan o'zbekcha so'z bor-yo'qmi
+        const uzLeft = [];
+        for (const n of nodes) {
+          const core = n.nodeValue.trim();
+          if (core.length < 3) continue;
+          if (dict[norm(core)]) uzLeft.push(core.slice(0, 60));
+        }
+        if (bad.length) { state = 'bad'; note = bad.slice(0, 12).join(' | '); }
+        else if (uzLeft.length) { state = 'warn'; note = uzLeft.slice(0, 12).join(' | '); }
+      }
+    }
+    if (!title.trim() || title.startsWith('\u2014')) { state = 'bad'; note = 'bo\u02bbsh sarlavha'; }
+    if (doc.body.innerHTML.includes('{{') || doc.body.innerHTML.includes('{%')) {
+      state = 'bad'; note = (note ? note + ' | ' : '') + 'bajarilmagan Jinja';
+    }
+  } catch (e) {
+    state = 'bad'; note = 'xato: ' + e.message;
+  }
+  const status = (f.contentDocument && f.contentDocument.title) ? '' : '(title yo\u02bbq)';
+  results.push({lang, page, state, count, note: note + status});
+  document.getElementById('log').textContent +=
+    `\n[${lang}] ${page} \u2192 ${state.toUpperCase()} (${count} tugun) ${note ? ':: ' + note.slice(0, 200) : ''}`;
+  f.remove();
+}
+
+(async function main(){
+  const tb = document.querySelector('#res tbody');
+  document.getElementById('log').textContent = '';
+  for (const lang of ['uz', 'en', 'ru']) {
+    await setLang(lang);
+    document.getElementById('log').textContent += `\n=== TIL: ${lang} ===`;
+    for (const page of PAGES) await checkPage(lang, page);
+  }
+  document.getElementById('res').style.display = '';
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    tr.className = r.state;
+    tr.innerHTML = `<td>${r.lang}</td><td><code>${r.page}</code></td>` +
+      `<td class="${r.state}">${r.state.toUpperCase()}</td><td>${r.count}</td>` +
+      `<td>${(r.note || '').replace(/</g, '&lt;')}</td>`;
+    tb.appendChild(tr);
+  }
+  const bad = results.filter((r) => r.state === 'bad').length;
+  const warn = results.filter((r) => r.state === 'warn').length;
+  document.getElementById('log').textContent +=
+    `\n\nJAMI ${results.length}  |  XATO ${bad}  |  OGOHLANTIRISH ${warn}`;
+  window.__DONE__ = true;
+})();
+</script>
+</body>
+</html>

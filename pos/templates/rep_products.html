@@ -1,0 +1,71 @@
+{% extends "rep_base.html" %}
+{% block extra %}
+<select id="extra-sel" data-x="limit">
+  <option value="20">{{ _("Top 20") }}</option><option value="50">{{ _("Top 50") }}</option><option value="200">{{ _("Top 200") }}</option>
+</select>
+<select id="view" data-x="__view">
+  <option value="top">{{ _("Eng ko'p sotilgan") }}</option>
+  <option value="cat">{{ _("Kategoriya bo'yicha") }}</option>
+</select>
+{% endblock %}
+{% block chartbox %}
+<div class="panel mt"><div class="ph">{{ _("Reyting") }}</div><div class="pb"><div class="chart-box"><canvas id="chart"></canvas></div></div></div>
+{% endblock %}
+{% block rep %}
+let view = 'top';
+function current() {
+  const sel = document.getElementById('view');
+  return sel.value;
+}
+function draw(rows) {
+  const name = current();
+  const cols = name === 'cat'
+    ? [{ key: 'name', label: 'Kategoriya' },
+        { key: 'qty', label: 'Miqdor', align: 'right', render: (r) => POS.num(r.qty) },
+        { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) }]
+    : [{ key: 'name', label: 'Mahsulot' },
+        { key: 'qty', label: 'Miqdor', align: 'right', render: (r) => POS.num(r.qty) },
+        { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) },
+        { key: 'share', label: 'Ulush', align: 'right', render: (r) => {
+          const tot = rows.reduce((a, x) => a + x.revenue, 0) || 1;
+          return Math.round(r.revenue / tot * 100) + '%'; } }];
+  POS.liveTable(document.getElementById('rep'), cols, rows);
+  POS.chart(document.getElementById('chart'), {
+    type: 'bar', labels: rows.slice(0, 15).map((r) => String(r.name).slice(0, 14)),
+    series: [{ data: rows.slice(0, 15).map((r) => r.revenue) }],
+  });
+}
+async function load() {
+  const from = document.getElementById('from').value, to = document.getElementById('to').value;
+  const loc = document.getElementById('loc');
+  const lim = document.getElementById('extra-sel').value;
+  const p = new URLSearchParams({ from, to, limit: lim });
+  if (loc && loc.value) p.set('location_id', loc.value);
+  document.getElementById('rep').innerHTML = '<div class="empty">{{ _("Yuklanmoqda…") }}</div>';
+  try {
+    const res = await POS.api(`/api/reports/${current() === 'cat' ? 'by-category' : 'top-products'}?` + p);
+    draw(res.data || []);
+  } catch (e) { document.getElementById('rep').innerHTML = `<div class="empty">${POS.esc(e.message)}</div>`; }
+}
+document.getElementById('from').value = POS.monthStart();
+document.getElementById('to').value = POS.today();
+['from', 'to', 'loc', 'extra-sel', 'view'].forEach((id) => {
+  const el = document.getElementById(id); if (el) el.onchange = load;
+});
+const box = document.getElementById('presets');
+if (box) {
+  box.innerHTML = [['7 kun', 6], ['30 kun', 29], ['Barcha vaqt', 3650]].map(([l, k]) =>
+    `<button class="btn sm" data-p="${k}">${l}</button>`).join('');
+  box.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
+    document.getElementById('from').value = POS.daysAgo(Number(b.dataset.p));
+    document.getElementById('to').value = POS.today(); load();
+  });
+}
+document.getElementById('csv').onclick = async () => {
+  const from = document.getElementById('from').value, to = document.getElementById('to').value;
+  const res = await fetch(`/api/export/${current() === 'cat' ? 'by-category' : 'top-products'}?from=${from}&to=${to}&limit=200`);
+  if (!res.ok) { POS.toast('Eksportda xato', 'err'); return; }
+  POS.download(`${current()}_${from}_${to}.csv`, await res.text());
+};
+load();
+{% endblock %}

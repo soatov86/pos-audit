@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div id="presets" class="btn-row"></div>
+  <span class="mut">{{ _("Davr:") }}</span>
+  <input type="date" id="from"> <span class="mut">—</span> <input type="date" id="to">
+  {% if locations|length > 1 %}<select id="loc">
+    <option value="">{{ _("Barcha obyektlar") }}</option>
+    {% for l in locations %}<option value="{{ l.id }}">{{ l.name }}</option>{% endfor %}
+  </select>{% endif %}
+  {% block extra %}{% endblock %}
+  <span class="grow"></span>
+  <button class="btn" id="csv">{{ icon('download') }} {{ _("CSV") }}</button>
+  <button class="btn" onclick="window.print()">{{ icon('printer') }} {{ _("Chop") }}</button>
+</div>
+<div id="summary"></div>
+{% block chartbox %}{% endblock %}
+<div class="panel mt"><div class="pb scroll-x" id="rep"></div></div>
+{% block extrabox %}{% endblock %}
+{% endblock %}
+{% block scripts %}
+<script>
+{% block rep %}{% endblock %}
+</script>
+{% endblock %}

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="uz"><head><meta charset="utf-8">
+<title>Sahifalar × 3 til — brauzer render tekshiruvi</title>
+<style>
+ body{font-family:system-ui,Arial;margin:16px;background:#0f1115;color:#e6e8ee}
+ h1{font-size:17px} h2{font-size:14px;margin-top:18px}
+ #log{white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+ table{border-collapse:collapse;width:100%;font-size:12px;margin-top:10px}
+ th,td{border:1px solid #2a2f3a;padding:4px 6px;vertical-align:top;text-align:left}
+ th{background:#1a1f2b;position:sticky;top:0}
+ .ok{color:#37b24d} .bad{color:#ff6b6b} .warn{color:#f59f00} .muted{color:#8b93a5}
+ code{background:#1a1f2b;padding:1px 4px;border-radius:3px}
+</style></head><body>
+<h1>Sahifalar × 3 til — haqiqiy brauzer renderida tarjima tekshiruvi (bitta tab, ketma-ket)</h1>
+<div class="muted">Har til avval <code>/lang/xx</code> orqali o'rnatiladi (cookie + sessiya), keyin
+sahifalar iframe'da ochiladi. Parallel tablar bir sessiyani bo'lishib tilni buzishi mumkin —
+shuning uchun bu sahifa <b>yolg'iz</b> yurgizilishi kerak.</div>
+<div id="log">boshlanishi...</div>
+<table id="res" style="display:none">
+ <thead><tr><th>Guruh</th><th>Til</th><th>Sahifa</th><th>Holat</th><th>Tugun</th><th>Izoh</th></tr></thead>
+ <tbody></tbody>
+</table>
+<script>
+const GROUPS = [
+  ['admin', ['/admin/dashboard', '/admin/products', '/admin/stock', '/admin/orders',
+             '/admin/counts', '/admin/transfers', '/admin/customers', '/admin/promotions',
+             '/admin/users', '/admin/shifts', '/admin/audit', '/admin/settings']],
+  ['hisobot', ['/hisobotlar/', '/hisobotlar/sales', '/hisobotlar/products',
+               '/hisobotlar/stock', '/hisobotlar/staff', '/hisobotlar/shifts']],
+  ['ombor', ['/ombor/', '/ombor/stock', '/ombor/orders', '/ombor/receive',
+             '/ombor/counts', '/ombor/transfers']],
+  ['boshqa', ['/terminal', '/']],
+];
+const LANGS = ['uz', 'en', 'ru'];
+
+const APOS = '\u02bb\u02bc\u02be\u2018\u2019\u00b4`\u2032';
+function norm(s){ let t = String(s).replace(/\s+/g,' ').trim();
+  for (const ch of APOS) t = t.split(ch).join("'"); return t.toLowerCase(); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function openFrame(url){
+  return new Promise((resolve) => {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:1400px;height:900px;position:fixed;left:-99999px;top:0;border:0';
+    f.src = url;
+    let done = false;
+    const fin = () => { if (done) return; done = true; setTimeout(() => resolve(f), 900); };
+    f.onload = fin; f.onerror = fin;
+    setTimeout(fin, 15000);
+    document.body.appendChild(f);
+  });
+}
+
+function textNodes(doc, root, out){
+  const SKIP = {SCRIPT:1, STYLE:1, NOSCRIPT:1, TEXTAREA:1, CODE:1, PRE:1, CANVAS:1};
+  const walk = (n) => {
+    if (!n || SKIP[n.nodeName]) return;
+    if (n.nodeType === 3){ if (n.nodeValue.trim()) out.push({kind:'text', node:n, v:n.nodeValue}); return; }
+    if (n.nodeType !== 1) return;
+    if (n.id === 'receipt' || (n.classList && n.classList.contains('receipt'))) return;
+    let c = n.firstChild;
+    while (c){ walk(c); c = c.nextSibling; }
+  };
+  walk(root || doc.body);
+}
+
+function attrNodes(doc){
+  const out = [];
+  const ATTRS = ['placeholder','title','alt','aria-label'];
+  doc.querySelectorAll('*').forEach((el) => {
+    ATTRS.forEach((a) => { const v = el.getAttribute && el.getAttribute(a);
+      if (v && v.trim()) out.push({kind:'attr', el, a, v}); });
+  });
+  return out;
+}
+
+const results = [];
+function say(s){ const el = document.getElementById('log');
+  el.textContent += '\n' + s; el.scrollTop = el.scrollHeight; }
+
+async function setLang(lang){
+  const f = await openFrame('/lang/' + lang + '?next=/admin/dashboard&_ts=' + Date.now());
+  f.remove();
+  await sleep(150);
+}
+
+async function checkPage(group, lang, page){
+  const f = await openFrame(page + (page.includes('?') ? '&' : '?') + '_ts=' + Date.now());
+  const win = f.contentWindow;
+  let state = 'ok', note = '', count = 0;
+  try {
+    const doc = win.document;
+    const nodes = [];
+    textNodes(doc, doc.body, nodes);
+    const attrs = attrNodes(doc);
+    count = nodes.length;
+
+    /* 1) Sahifa haqiqatan so'ralgan tildami (BOOT.lang — serverdan keladi) */
+    const boot = (win.BOOT && win.BOOT.lang) || null;
+    if (boot && boot !== lang) { state = 'bad'; note = 'sahifa tili ' + boot + ', so\'rov ' + lang; }
+
+    /* 2) Bo'sh / bajarilmagan shablon */
+    const html = doc.body.innerHTML;
+    if (!doc.title || !doc.title.trim()) { state = 'bad'; note = 'bo\'sh <title>'; }
+    if (html.includes('{{') || html.includes('{%')) {
+      state = 'bad'; note = (note ? note + ' | ' : '') + 'bajarilmagan Jinja';
+    }
+
+    /* 3) Tarjimasi LUG'ATDA BOR bo'lib, DOM'da o'zbekcha qolgan tugunlar */
+    if (state === 'ok' && lang !== 'uz') {
+      if (!(win.POS_I18N && win.POS_I18N.t)) { state = 'bad'; note = 'POS_I18N ishga tushmagan'; }
+      else {
+        const bad = [], warn = [];
+        const dict = (win.I18N && win.I18N.dict) || {};
+        const seen = new Set();
+        const items = nodes.concat(attrs);
+        for (let i = 0; i < items.length; i++) {
+          const n = items[i];
+          let core, cur;
+          try {
+            core = String(n.kind === 'text' ? n.node.nodeValue : n.v).trim();
+            cur = String(n.kind === 'text' ? n.node.nodeValue
+                                           : (n.el.getAttribute(n.a) ?? '')).trim();
+          } catch (e) { continue; }   // tugun oradan ko'tarilgan bo'lishi mumkin
+          if (!core || core.length < 2 || seen.has(core + '|' + n.kind)) continue;
+          seen.add(core + '|' + n.kind);
+          let want;
+          try { want = win.POS_I18N.t(core); } catch (e) { continue; }
+          if (want !== core && cur === core) {
+            (n.kind === 'attr' ? warn : bad).push((n.kind === 'attr' ? '@' + n.a + '=' : '') + core.slice(0, 55));
+          } else {
+            /* Lug'atda kaliti bor, lekin tarjimasi original BILAN BIR XIL
+               (Administrator, PIN, ID, IP, Esc, Del, ⬇ CSV, Top 20 ...) —
+               bu xato emas: til neytral yozuv. Shuning uchun ogohlantirish
+               faqat tarjima farq qilganda yoziladi. */
+            const tr = dict[norm(core)];
+            if (tr && tr !== core && cur === core) warn.push(core.slice(0, 55));
+          }
+        }
+        if (bad.length) { state = 'bad'; note = 'TARJIMASIZ: ' + bad.slice(0, 10).join(' | '); }
+        else if (warn.length) { state = 'warn'; note = warn.slice(0, 10).join(' | '); }
+      }
+    }
+    /* 4) UZ rejimida kirill chiqib qolmaganmi */
+    if (state === 'ok' && lang === 'uz') {
+      const cyr = nodes.filter((n) => /[\u0400-\u04FF]{2,}/.test(n.node.nodeValue));
+      if (cyr.length) { state = 'warn'; note = 'UZ sahifada kirill: ' +
+        cyr.slice(0, 5).map((n) => n.node.nodeValue.trim().slice(0, 30)).join(' | '); }
+    }
+  } catch (e) { state = 'bad'; note = 'xato: ' + e.message; }
+  results.push({group, lang, page, state, count, note});
+  say(`[${lang}] ${page} → ${state.toUpperCase()} (${count})${note ? ' :: ' + note.slice(0, 220) : ''}`);
+  f.remove();
+}
+
+(async function main(){
+  const log = document.getElementById('log');
+  log.textContent = '';
+  for (const lang of LANGS) {
+    await setLang(lang);
+    say(`\n=== TIL: ${lang} ===`);
+    for (const [group, pages] of GROUPS)
+      for (const p of pages) await checkPage(group, lang, p);
+  }
+  document.getElementById('res').style.display = '';
+  const tb = document.querySelector('#res tbody');
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    tr.className = r.state;
+    tr.innerHTML = `<td>${r.group}</td><td>${r.lang}</td><td><code>${r.page}</code></td>` +
+      `<td class="${r.state}">${r.state.toUpperCase()}</td><td>${r.count}</td>` +
+      `<td>${(r.note || '').replace(/</g, '&lt;')}</td>`;
+    tb.appendChild(tr);
+  }
+  const bad = results.filter((r) => r.state === 'bad');
+  const warn = results.filter((r) => r.state === 'warn');
+  say(`\nJAMI ${results.length} | XATO ${bad.length} | OGOHLANTIRISH ${warn.length}`);
+  window.__DONE__ = true;
+  window.__RESULT__ = {bad, warn};
+})();
+</script></body></html>

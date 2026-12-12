@@ -1,0 +1,12 @@
+# Virtual muhit va kesh
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Ma'lumotlar bazasi (lokal)
+data/
+
+# IDE
+.idea/
+.vscode/

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div id="summary"></div>
+<div class="toolbar mt" id="toolbar"></div>
+<div class="panel fill"><div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const CAN_EDIT = {{ 'true' if has_perm(user, 'stock.edit') else 'false' }};
+const cfg = {
+  url: '/api/stock', mount: 'list',
+  filters: [{ name: 'search', label: 'Qidiruv (API orqali emas)' }],
+  colFilters: {
+    sku: { value: '', ph: 'FV…' },
+    name: { value: '', ph: 'Nomi' },
+    qty: { value: '', type: 'number', ph: '0' },
+    min_stock: { value: '', type: 'number', ph: '0' },
+    price: { value: '', type: 'number', ph: '0' },
+    cost_price: { value: '', type: 'number', ph: '0' },
+    value: { value: '', type: 'number', ph: '0' },
+    suggest: { value: '', type: 'number', ph: '0' },
+  },
+  columns: [
+    { key: 'sku', label: 'Artikul' },
+    { key: 'name', label: 'Nomi' },
+    { key: 'qty', label: 'Qoldiq', align: 'right', raw: true, render: (r) => `<span class="${r.low ? 'low' : ''}">${POS.num(r.qty)} ${POS.esc(POS.unit(r.unit))}</span>` },
+    { key: 'min_stock', label: 'Minimal', align: 'right', render: (r) => POS.num(r.min_stock) },
+    { key: 'price', label: 'Narx', align: 'right', render: (r) => POS.money(r.price) },
+    { key: 'cost_price', label: 'Tannarx', align: 'right', render: (r) => POS.money(r.cost_price) },
+    { key: 'value', label: 'Qoldiq qiymati', align: 'right', render: (r) => POS.money(r.value) },
+    { key: 'suggest', label: 'Buyurtmaga tavsiya', align: 'right', render: (r) => r.suggest !== null && r.suggest !== undefined ? POS.num(r.suggest) : '—' },
+    { key: 'act', label: '', raw: true, render: () => CAN_EDIT ? `<button class="btn sm" data-a>${POS.icon('box')} Harakat</button>` : '' },
+  ],
+  summary: (rows) => {
+    const val = rows.reduce((a, r) => a + r.value, 0);
+    const low = rows.filter((r) => r.low).length;
+    const zero = rows.filter((r) => r.qty <= 0).length;
+    return `<div class="cards">
+      <div class="card"><div class="k">Pozitsiyalar</div><div class="v">${rows.length}</div></div>
+      <div class="card"><div class="k">Ombor qiymati</div><div class="v">${POS.money(val)}</div><div class="s">tannarx bo'yicha</div></div>
+      <div class="card ${low ? 'err' : 'ok'}"><div class="k">Minimaldan kam</div><div class="v">${low}</div></div>
+      <div class="card"><div class="k">Tugagan</div><div class="v">${zero}</div></div>
+    </div>`;
+  },
+  after: (rows) => {
+    rows.forEach((r) => {
+      r.value = (r.qty || 0) * (r.cost_price || 0);
+      r.suggest = r.qty <= r.min_stock ? Math.max(1, Math.ceil(r.min_stock * 2 - r.qty)) : null;
+    });
+  },
+};
+Panel.crud(cfg).then(() => {
+  document.getElementById('list').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-a]');
+    if (!b) return;
+    const row = (cfg._visible || cfg.data || [])[parseInt(e.target.closest('tr').dataset.i, 10)];
+    const v = await POS.formModal({
+      title: 'Qoldiq harakati: ' + row.name,
+      fields: [
+        { name: 'kind', label: 'Turi', type: 'select', default: 'receipt', options: [
+          { value: 'receipt', label: 'Kelib tushdi (+)' }, { value: 'writeoff', label: 'Yozib tashlash (−)' },
+          { value: 'manual', label: 'Boshqa (+/−)' }, { value: 'count', label: 'Sanoq (aniq qiymat)' }] },
+        { name: 'qty', label: 'Miqdor (+ / −)', type: 'number', step: '0.001', required: true },
+        { name: 'set_qty', label: 'yoki ANIQ qiymat qo\'yish', type: 'number', step: '0.001', hint: 'to\'ldirilsa shu ishlatiladi' },
+        { name: 'note', label: 'Izoh / hujjat raqami', full: true },
+      ],
+    });
+    if (!v) return;
+    try {
+      await POS.api('/api/stock/adjust', { method: 'POST', body: { product_id: row.id, ...v } });
+      POS.toast('Qoldiq yangilandi', 'ok');
+      cfg.reload();
+    } catch (err) { POS.toast(POS.esc(err.message), 'err', 5000); }
+  });
+});
+</script>
+{% endblock %}

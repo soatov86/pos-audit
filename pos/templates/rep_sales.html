@@ -1,0 +1,50 @@
+{% extends "rep_base.html" %}
+{% block chartbox %}
+<div class="grid-2 mt">
+  <div class="panel"><div class="ph">{{ _("Kunlik tushum") }}</div><div class="pb"><div class="chart-box"><canvas id="chart"></canvas></div></div></div>
+  <div class="panel"><div class="ph">{{ _("To'lov turlari") }}</div><div class="pb"><div class="chart-box"><canvas id="chart2"></canvas></div></div>
+    <div class="pb" id="paybox"></div></div>
+</div>
+{% endblock %}
+{% block rep %}
+const M = Panel.METHOD;
+Panel.report({
+  name: 'sales-by-day', presets: true,
+  summary: (rows) => {
+    const rev = rows.reduce((a, r) => a + r.revenue, 0);
+    const ord = rows.reduce((a, r) => a + r.orders, 0);
+    return `<div class="cards">
+      <div class="card ok"><div class="k">{{ _("Tushum") }}</div><div class="v">${POS.money(rev)}</div></div>
+      <div class="card"><div class="k">{{ _("Cheklar") }}</div><div class="v">${ord}</div></div>
+      <div class="card"><div class="k">{{ _("O'rtacha chek") }}</div><div class="v">${POS.money(ord ? rev / ord : 0)}</div></div>
+      <div class="card"><div class="k">{{ _("Faol kunlar") }}</div><div class="v">${rows.length}</div></div></div>`;
+  },
+  columns: [
+    { key: 'date', label: 'Kun' },
+    { key: 'orders', label: 'Cheklar', align: 'right' },
+    { key: 'revenue', label: 'Tushum', align: 'right', render: (r) => POS.money(r.revenue) },
+    { key: 'avg', label: "O'rtacha chek", align: 'right', render: (r) => POS.money(r.orders ? r.revenue / r.orders : 0) },
+  ],
+  chart: (rows) => ({ type: 'bar', labels: rows.map((r) => r.date.slice(5)), series: [{ data: rows.map((r) => r.revenue) }] }),
+  after: () => loadPay(),
+});
+
+async function loadPay() {
+  const from = document.getElementById('from').value, to = document.getElementById('to').value;
+  const loc = document.getElementById('loc');
+  const p = new URLSearchParams({ from, to });
+  if (loc && loc.value) p.set('location_id', loc.value);
+  try {
+    const res = await POS.api('/api/reports/by-payment?' + p);
+    const rows = res.data || [];
+    POS.chart(document.getElementById('chart2'), {
+      type: 'doughnut', labels: rows.map((r) => M[r.method] || r.method),
+      series: [{ data: rows.map((r) => r.amount) }],
+    });
+    POS.liveTable(document.getElementById('paybox'), [
+      { key: 'method', label: 'To\'lov', render: (r) => M[r.method] || r.method },
+      { key: 'amount', label: 'Summa', align: 'right', render: (r) => POS.money(r.amount) },
+      { key: 'tip', label: 'Uchuncha', align: 'right', render: (r) => POS.money(r.tip) }], rows);
+  } catch (e) { /* chart may be missing */ }
+}
+{% endblock %}

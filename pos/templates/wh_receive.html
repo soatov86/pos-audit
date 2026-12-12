@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-fill">
+<div class="panel fill"><div class="ph">{{ icon('inbox') }} {{ _("Qabul qilish uchun buyurtmalar") }} <span class="hint">{{ _("qoralama / yuborilgan / qisman") }}</span></div>
+  <div class="pb scroll-x fill" id="list"></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const cfg = {
+  url: '/api/po?status=draft', mount: 'list',
+  colFilters: {
+    number: { value: '', ph: 'Raqam' },
+    supplier_name: { value: '', ph: 'Yetkazib beruvchi' },
+    loc_name: { value: '', ph: 'Obyekt' },
+    lines: { value: '', type: 'number', ph: '0' },
+    amount: { value: '', type: 'number', ph: '0' },
+    status: { value: '', type: 'select', options: [
+      { value: 'draft', label: 'Qoralama' }, { value: 'sent', label: 'Yuborilgan' },
+      { value: 'partial', label: 'Qisman' }] },
+  },
+  columns: [
+    { key: 'number', label: 'Raqam' },
+    { key: 'supplier_name', label: 'Yetkazib beruvchi', render: (r) => POS.esc(r.supplier_name || '—') },
+    { key: 'loc_name', label: 'Obyekt' },
+    { key: 'lines', label: 'Pozitsiya', align: 'right' },
+    { key: 'amount', label: 'Summa', align: 'right', render: (r) => POS.money(r.amount) },
+    { key: 'status', label: 'Holat', raw: true, render: (r) => Panel.statusTag(r.status) },
+    { key: 'a', label: '', noFilter: true, raw: true, render: () => `<button class="btn sm ok">${POS.icon('inbox')} Qabul qilish</button>` },
+  ],
+};
+let ALL = [];
+function draw() {
+  Panel.render(document.getElementById('list'), cfg.columns, ALL, {
+    filters: cfg.colFilters,
+    onFilter: () => draw(),
+    onRow: (r) => receive(r),
+  });
+}
+async function load() {
+  const rows = [];
+  for (const s of ['draft', 'sent', 'partial']) {
+    const r = await POS.api('/api/po?status=' + s);
+    rows.push(...r);
+  }
+  ALL = rows;
+  draw();
+}
+async function receive(po) {
+  const d = await POS.api('/api/po/' + po.id);
+  const m = POS.modal({ title: `Qabul qilish: ${d.number} · ${d.supplier_name || ''}`, wide: true });
+  m.body.innerHTML = `<div class="toolbar">
+      <button class="btn sm" id="all">Hammasini to'liq qo'yish</button>
+      <button class="btn sm" id="zero">Hammasini 0</button>
+      <span class="hint">Qabul qilingan miqdorni kiriting — qoldiq shunga qarab oshadi</span></div>
+    <div class="scroll-x"><table class="grid lines-editor"><thead><tr>
+      <th>Mahsulot</th><th style="width:110px">Buyurtma</th><th style="width:110px">Avval qabul</th>
+      <th style="width:130px">Bu safar</th><th style="width:130px">Tannarx</th><th style="width:110px">Qoldiq</th></tr></thead>
+      <tbody>${d.lines.map((l, i) => `<tr>
+        <td>${POS.esc(l.name)}<div class="hint">${POS.esc(l.sku)}</div></td>
+        <td class="mono">${POS.num(l.qty)}</td>
+        <td class="mono">${POS.num(l.received_qty)}</td>
+        <td><input data-r="${l.id}" value="${POS.num(Math.max(0, l.qty - l.received_qty))}"></td>
+        <td class="mono">${POS.money(l.unit_cost)}</td>
+        <td class="mono">${POS.num(l.stock)}</td></tr>`).join('')}</tbody></table></div>`;
+  m.foot.innerHTML = `<button class="btn" data-close>Bekor</button><button class="btn ok" id="ok">${POS.icon('inbox')} Qabul qilish</button>`;
+  m.body.querySelector('#all').onclick = () => m.body.querySelectorAll('[data-r]').forEach((i, k) =>
+    i.value = POS.num(Math.max(0, d.lines[k].qty - d.lines[k].received_qty)));
+  m.body.querySelector('#zero').onclick = () => m.body.querySelectorAll('[data-r]').forEach((i) => i.value = '0');
+  m.foot.querySelector('#ok').onclick = async () => {
+    const received = {};
+    m.body.querySelectorAll('[data-r]').forEach((i) => received[i.dataset.r] = POS.parseNum(i.value));
+    try {
+      const r = await POS.api(`/api/po/${d.id}/receive`, { method: 'POST', body: { received } });
+      POS.toast(`${r.positions} pozitsiya qabul qilindi · holat: ${r.status}`, 'ok', 4000);
+      m.close(); load();
+    } catch (e) { POS.toast(POS.esc(e.message), 'err', 5000); }
+  };
+}
+load();
+</script>
+{% endblock %}
