@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+# CodeQL talabi: workflow'da aniq minimal ruxsatlar (default GITHUB_TOKEN
+# ruxsatlarini yo'q qiladi, faqat kerakli biri qoladi).
+permissions:
+  contents: read
+
 jobs:
   pytest:
     runs-on: ubuntu-latest

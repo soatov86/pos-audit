@@ -99,7 +99,7 @@
       </button>
       {% if locations|length > 1 %}
       <form method="get" action="" class="inline-form">
-        <select onchange="location='/location/'+this.value" title="{{ _('Do\'kon') }}">
+        <select onchange="location='/location/'+encodeURIComponent(this.value)" title="{{ _('Do\'kon') }}">
           {% for l in locations %}<option value="{{ l.id }}" {% if l.id == location_id %}selected{% endif %}>{{ _(l.name) }}</option>{% endfor %}
         </select>
       </form>

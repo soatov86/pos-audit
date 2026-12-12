@@ -31,11 +31,25 @@ _pat_cache: dict[str, tuple[float, list]] = {}
 
 
 def _stamp(lang: str) -> float:
-    path = os.path.join(LOCALE_DIR, f"{lang}.json")
+    path = _locale_path(lang)
     try:
         return os.path.getmtime(path)
     except OSError:
         return 0.0
+
+
+def _locale_path(lang: str) -> str:
+    """Lug'at faylining YO'LINI qat'iy quradi.
+
+    XAVFSIZLIK: `lang` avval `LOCALES` ro'yxatidan o'tkaziladi (`normalize`),
+    shuning uchun bu yerga faqat `uz`/`en`/`ru` tushadi — path traversal
+    (`../`, `%2e%2e`) amalda imkonsiz. Qo'shimcha himoya sifatida fayl nomi
+    ham ro'yxat bilan tekshiriladi (CodeQL ogohlantirishlarini yopish uchun).
+    """
+    lang = lang if lang in LOCALES else DEFAULT_LOCALE
+    if lang not in LOCALES:  # himoya uchun ikkinchi qatlam
+        raise ValueError(f"noma'lum til kodi: {lang!r}")
+    return os.path.join(LOCALE_DIR, f"{lang}.json")
 
 
 # --------------------------------------------------------------------- yuklash
@@ -49,7 +63,7 @@ def catalog(lang: str) -> dict:
     if hit and hit[0] == stamp:
         return hit[1]
     merged: dict[str, str] = {}
-    path = os.path.join(LOCALE_DIR, f"{lang}.json")
+    path = _locale_path(lang)
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
@@ -70,7 +84,7 @@ def patterns_raw(lang: str) -> list[dict]:
     JS tomoni ham xuddi shu andozalardan foydalanadi — lug'at bir marta
     yoziladi, server va brauzerda bir xil ishlaydi."""
     lang = lang if lang in LOCALES else DEFAULT_LOCALE
-    path = os.path.join(LOCALE_DIR, f"{lang}.json")
+    path = _locale_path(lang)
     if not os.path.exists(path):
         return []
     try:
@@ -107,7 +121,7 @@ def patterns(lang: str) -> list[tuple[re.Pattern, str]]:
     hit = _pat_cache.get(lang)
     if hit and hit[0] == stamp:
         return hit[1]
-    path = os.path.join(LOCALE_DIR, f"{lang}.json")
+    path = _locale_path(lang)
     out: list[tuple[re.Pattern, str]] = []
     if os.path.exists(path):
         try:
