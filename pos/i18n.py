@@ -46,8 +46,7 @@ def _locale_path(lang: str) -> str:
     (`../`, `%2e%2e`) amalda imkonsiz. Qo'shimcha himoya sifatida fayl nomi
     ham ro'yxat bilan tekshiriladi (CodeQL ogohlantirishlarini yopish uchun).
     """
-    lang = lang if lang in LOCALES else DEFAULT_LOCALE
-    if lang not in LOCALES:  # himoya uchun ikkinchi qatlam
+    if not isinstance(lang, str) or lang not in LOCALES:
         raise ValueError(f"noma'lum til kodi: {lang!r}")
     return os.path.join(LOCALE_DIR, f"{lang}.json")
 
