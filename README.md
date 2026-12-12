@@ -99,7 +99,7 @@ The JS tests (`tests/test_js_audit.py`) do not require Node — JS/template file
 ### Integrity check
 
 ```bat
-$env:PYTHONPATH="D:\test_d"; .venv\Scripts\python.exe tools/check_integrity.py
+.venv\Scripts\python.exe tools/check_integrity.py
 ```
 
 ### Tech stack
@@ -210,7 +210,7 @@ JS-тесты (`tests/test_js_audit.py`) не требуют Node — файлы
 ### Проверка целостности
 
 ```bat
-$env:PYTHONPATH="D:\test_d"; .venv\Scripts\python.exe tools/check_integrity.py
+.venv\Scripts\python.exe tools/check_integrity.py
 ```
 
 ### Технологии
@@ -321,7 +321,7 @@ JS testlari (`tests/test_js_audit.py`) `node` talab qilmaydi — JS/shablon fayl
 ### Izchillik tekshiruvi
 
 ```bat
-$env:PYTHONPATH="D:\test_d"; .venv\Scripts\python.exe tools/check_integrity.py
+.venv\Scripts\python.exe tools/check_integrity.py
 ```
 
 ### Texnologiyalar
